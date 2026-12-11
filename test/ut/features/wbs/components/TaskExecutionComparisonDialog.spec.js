@@ -169,7 +169,8 @@ describe("本人の設定別実績Dialog", () => {
     expect(open).toBeDefined();
     await open.trigger("click");
     for (const text of [
-      "V1収集値",
+      "V1は固定baseline",
+      "字句収集値",
       "コメント",
       "BaseButton 191",
       "BaseButton 188",
@@ -185,4 +186,48 @@ describe("本人の設定別実績Dialog", () => {
     }
     expect(wrapper.text()).not.toContain("診断 0件");
   });
+  it.each([
+    ["OPTIMUS_NUXT_UI_V2", true],
+    ["FUTURE_SCHEMA", false],
+  ])(
+    "保存済み%sの収集根拠だけを表示し未登録方式へV2の説明を補わない",
+    async (schemaId, isVersionTwo) => {
+      const value = props();
+      value.comparison.measurements[0].schemaId = schemaId;
+      value.comparison.measurements[0].sourceRepositories = [
+        {
+          name: "transform",
+          head: "a".repeat(40),
+          baseButtonCallSites: 190,
+          migratedBaseButtonCallSites: 186,
+          vuetifyTemplateTags: 426,
+        },
+        {
+          name: "transformEdi",
+          head: "b".repeat(40),
+          baseButtonCallSites: 0,
+          migratedBaseButtonCallSites: 0,
+          vuetifyTemplateTags: 18,
+        },
+      ];
+      wrapper = mountDialog(value);
+      await wrapper
+        .findAll("button")
+        .find((button) => button.text().includes("計測#8の収集根拠"))
+        .trigger("click");
+      expect(wrapper.text()).toContain("BaseButton 190");
+      expect(wrapper.text()).toContain("49.99");
+      expect(wrapper.text()).not.toContain("V1は固定baseline");
+      if (isVersionTwo) {
+        expect(wrapper.text()).toContain("移行済みの呼び出しを整理・追加しても得点は変わりません");
+        expect(wrapper.text()).toContain("未移行の呼び出し残数：4");
+        expect(wrapper.text()).toContain("未移行の呼び出し残数：0");
+      } else {
+        expect(wrapper.text()).not.toContain("V2は固定baseline");
+        expect(wrapper.text()).not.toContain("未移行の呼び出し残数");
+      }
+      expect(wrapper.emitted("save")).toBeUndefined();
+      expect(wrapper.emitted("load")).toBeUndefined();
+    }
+  );
 });

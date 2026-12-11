@@ -2,11 +2,12 @@
 import type { ExecutionSourceRepository } from "@/features/wbs/types/taskExecution";
 
 /** 保存済み収集値と任意診断を表示する。配点・進捗の再計算やsourceの再取得はしない。 */
-defineProps<{
+interface Props {
   measurementId: number;
   schemaId: string;
   repositories: ExecutionSourceRepository[];
-}>();
+}
+defineProps<Props>();
 </script>
 
 <template>
@@ -16,16 +17,33 @@ defineProps<{
     </UButton>
     <template #content>
       <p v-if="schemaId === 'OPTIMUS_NUXT_UI_V1'" class="my-2 whitespace-normal text-sm text-muted">
-        V1収集値は文字列の計数で、コメントや属性の引用符で宣言数と差が出ます。診断は進捗計算には使いません。
+        V1は固定baselineに対する移行済み件数で採点した履歴です。保存時の計算値を保持しています。
+      </p>
+      <p
+        v-else-if="schemaId === 'OPTIMUS_NUXT_UI_V2'"
+        class="my-2 whitespace-normal text-sm text-muted"
+      >
+        V2は固定baselineから未移行の呼び出し残数を引いて採点します。移行済みの呼び出しを整理・追加しても得点は変わりません。
+      </p>
+      <p
+        v-if="['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2'].includes(schemaId)"
+        class="my-2 whitespace-normal text-sm text-muted"
+      >
+        字句収集値は文字列の計数で、コメントや属性の引用符で宣言数と差が出ます。診断は進捗計算には使いません。
       </p>
       <ul class="space-y-4 whitespace-normal">
         <li v-for="repository in repositories" :key="repository.name">
           <p class="font-medium">{{ repository.name }}</p>
           <p class="break-all text-xs text-muted">HEAD {{ repository.head }}</p>
           <p>
-            V1収集値：BaseButton {{ repository.baseButtonCallSites }} / Nuxt UI属性
+            字句収集値：BaseButton {{ repository.baseButtonCallSites }} / Nuxt UI属性
             {{ repository.migratedBaseButtonCallSites }} / v-タグ
             {{ repository.vuetifyTemplateTags }}
+          </p>
+          <p v-if="schemaId === 'OPTIMUS_NUXT_UI_V2'">
+            未移行の呼び出し残数：{{
+              repository.baseButtonCallSites - repository.migratedBaseButtonCallSites
+            }}
           </p>
           <template v-if="repository.templateDiagnostics">
             <p>
