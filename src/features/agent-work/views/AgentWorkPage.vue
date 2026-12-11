@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentWorkReportPanel from "@/features/agent-work/components/AgentWorkReportPanel.vue";
 import { useAgentWorkTaskDraft } from "@/features/agent-work/composables/useAgentWorkTaskDraft";
 import {
   TASK_DETAIL_MAX_LENGTH,
@@ -55,7 +56,9 @@ const statuses = [
     <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold">AI作業</h1>
-        <p class="mt-2 text-muted">並行して進めている作業と、成果・検証結果を確認できます。</p>
+        <p class="mt-2 text-muted">
+          対象製品の変更内容、作業方針と配分、作業記録・検証を確認できます。
+        </p>
       </div>
       <UButton
         icon="i-mdi-refresh"
@@ -76,6 +79,8 @@ const statuses = [
     <StatusAlert type="info" class="mb-4"
       >AI作業区間の経過時間です。人の実績工数には加算されません。応答待ちの作業は、長い処理中の場合もあります。</StatusAlert
     >
+    <AgentWorkReportPanel @open-records="loadRecords" />
+    <h2 class="mb-4 text-xl font-semibold">作業区間・記録</h2>
     <UFormField label="状態" class="mb-4 max-w-80"
       ><USelect
         v-model="statusFilter"
@@ -84,7 +89,7 @@ const statuses = [
         class="w-full"
     /></UFormField>
     <p v-if="page" class="mb-3 text-sm text-muted">
-      {{ page.totalElements }}件・更新 {{ formatJstDateTime(page.serverTime) }}
+      {{ page.totalElements }}件区間・更新 {{ formatJstDateTime(page.serverTime) }}
     </p>
     <div v-if="page?.sessions.length" class="grid gap-4 lg:grid-cols-2" :aria-busy="isLoading">
       <UCard v-for="session in page.sessions" :key="session.sessionId">
@@ -105,6 +110,8 @@ const statuses = [
               >#{{ session.taskId }}</RouterLink
             >・Project #{{ session.projectId }}
           </dd>
+          <dt class="text-muted">対象製品</dt>
+          <dd>{{ session.workProfile?.productName ?? "未分類" }}</dd>
           <dt class="text-muted">Agent</dt>
           <dd>{{ session.agentName }}</dd>
           <dt class="text-muted">作業場所</dt>
@@ -124,9 +131,9 @@ const statuses = [
           ><UButton
             color="neutral"
             variant="outline"
-            :aria-label="`${session.threadLabel}の成果・検証を見る`"
+            :aria-label="`${session.threadLabel}の作業記録・検証を見る`"
             @click="loadRecords(session)"
-            >成果・検証を見る</UButton
+            >作業記録・検証を見る</UButton
           ></template
         >
       </UCard>
@@ -146,7 +153,7 @@ const statuses = [
     </div>
     <UModal
       v-model:open="isRecordsOpen"
-      title="成果・検証結果"
+      title="作業記録・検証結果"
       :description="selectedSession?.threadLabel"
       :ui="{ content: 'max-w-240' }"
     >
@@ -156,7 +163,7 @@ const statuses = [
             {{ message }}
           </div></StatusAlert
         >
-        <p v-if="isRecordsLoading" role="status" class="py-4">成果を読み込んでいます。</p>
+        <p v-if="isRecordsLoading" role="status" class="py-4">作業記録を読み込んでいます。</p>
         <div v-else-if="records?.records.length" class="space-y-4">
           <UCard v-for="record in records.records" :key="record.recordId">
             <template #header
@@ -167,6 +174,12 @@ const statuses = [
                 }}</time>
               </div></template
             >
+            <p
+              v-if="record.changeSummary"
+              class="mb-2 font-semibold whitespace-pre-wrap wrap-anywhere"
+            >
+              {{ record.changeSummary }}
+            </p>
             <p class="whitespace-pre-wrap wrap-anywhere">{{ record.summary }}</p>
             <h3 v-if="record.verification" class="mt-4 font-semibold">検証</h3>
             <p v-if="record.verification" class="whitespace-pre-wrap wrap-anywhere">
@@ -189,7 +202,7 @@ const statuses = [
             </p>
           </UCard>
         </div>
-        <StatusAlert v-else-if="records" type="info">成果の記録はまだありません。</StatusAlert>
+        <StatusAlert v-else-if="records" type="info">作業記録はまだありません。</StatusAlert>
       </template>
       <template #footer
         ><div class="flex w-full items-center justify-end gap-3">

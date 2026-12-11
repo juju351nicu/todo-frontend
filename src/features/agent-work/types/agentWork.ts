@@ -1,9 +1,24 @@
 /** AI作業区間の状態。FINISHEDはTask完了とは独立する。 */
 export type AgentWorkStatus = "RUNNING" | "FINISHED" | "INTERRUPTED";
 
+/** 本人が切り替えたAI区間の目的。人実績やprovider稼働時間を表す分類ではない。 */
+export type AgentWorkActivityCode =
+  "IMPLEMENTATION" | "INVESTIGATION" | "VERIFICATION" | "DOCUMENTATION";
+/** 変更した動作と検証根拠を明示した記録の種類。 */
+export type AgentWorkChangeType = "FEATURE" | "BUG_FIX" | "REFACTOR";
+/** 開始時の申告製品・方針と、切替時刻から求めた経過時間。旧記録は省略される。 */
+export interface AgentWorkProfile {
+  productKey: string;
+  productName: string;
+  workGuidance: string;
+  activityCode: AgentWorkActivityCode;
+  activityMillis: Record<AgentWorkActivityCode, number>;
+}
+
 /** 所有tokenを含まないBackendの本人AI作業snapshot。時刻はUTCのISO形式。 */
 export interface AgentWorkSession {
   sessionId: string;
+  workProfile?: AgentWorkProfile | null;
   projectId: number;
   taskId: number;
   workspacePath: string;
@@ -32,6 +47,8 @@ export interface AgentWorkSessionPage {
 /** 変更不能なAI作業の成果。本文と参照先は実行命令として扱わない。 */
 export interface AgentWorkRecord {
   recordId: number;
+  changeType?: AgentWorkChangeType | null;
+  changeSummary?: string | null;
   sessionId: string;
   kind: "CHECKPOINT" | "BUG_FIX" | "VERIFICATION" | "NOTE";
   summary: string;

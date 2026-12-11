@@ -4,6 +4,7 @@ import type {
   AgentWorkSessionPage,
   AgentWorkStatus,
 } from "@/features/agent-work/types/agentWork";
+import type { AgentWorkReport } from "@/features/agent-work/types/agentWorkReport";
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
 import { ApiError, ensureApiSuccess } from "@/shared/utils/apiError";
@@ -60,4 +61,26 @@ export const getAgentWorkRecords = async (
   await ensureSuccess(response);
   const payload = (await response.json()) as AgentWorkRecordPage;
   return { ...payload, records: payload.records ?? [] };
+};
+
+/**
+ * 開始日の範囲で本人の製品別変更・申告分類・正式計測を取得する。所有情報を取得・変更しない。
+ * @param dateFrom 日本時間の開始日下限。yyyy-MM-dd
+ * @param dateTo 開始日上限。両端を含み最大31日
+ * @returns 選択した各区間全体の報告。旧分類を推測して補完しない
+ * @throws AgentWorkApiError 期間・認可・通信先のHTTP失敗
+ */
+export const getAgentWorkReport = async (
+  dateFrom: string,
+  dateTo: string
+): Promise<AgentWorkReport> => {
+  const query = new URLSearchParams({ dateFrom, dateTo });
+  const response = await HttpClient.getRequest(`/api/v1/agent-work-report?${query}`);
+  await ensureSuccess(response);
+  const payload = (await response.json()) as AgentWorkReport;
+  return {
+    ...payload,
+    products: payload.products ?? [],
+    progressMeasurements: payload.progressMeasurements ?? [],
+  };
 };
