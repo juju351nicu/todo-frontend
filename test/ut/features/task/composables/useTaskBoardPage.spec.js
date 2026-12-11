@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick, reactive } from "vue";
+import { effectScope, nextTick, reactive } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { useTaskDraftStore } from "@/features/task/stores/taskDraft";
 
 import { ProjectApiError } from "@/features/project/api/projectApi";
 import { ProjectTaskApiError } from "@/features/task/api/projectTaskApi";
@@ -158,6 +160,7 @@ const keyboardBoard = {
 
 describe("useTaskBoardPage", () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
     vi.clearAllMocks();
     mocks.permissions.clear();
     mocks.permissions.add("TASK_READ");
@@ -1177,5 +1180,78 @@ describe("useTaskBoardPage", () => {
     ]);
     expect(mocks.projectApi.getTaskBoard).toHaveBeenCalledTimes(2);
     expect(page.board.value).toEqual(board);
+  });
+  it("改善下書きを既存の登録Dialogへ一度だけ渡し、担当と日付は明示入力を待つ", async () => {
+    const drafts = useTaskDraftStore();
+    const key = drafts.createDraft(5, { title: "改善課題", detail: "AI作業の記録: #47" });
+    mocks.route.query.taskDraft = key;
+    const page = useTaskBoardPage();
+    await page.initialize();
+    expect(page.isEditorOpen.value).toBe(true);
+    expect(page.form.value).toMatchObject({
+      title: "改善課題",
+      detail: "AI作業の記録: #47",
+      dateFrom: "",
+      dateTo: "",
+      assigneeAccountId: null,
+    });
+    expect(drafts.takeDraft(key, 5)).toBeNull();
+    expect(mocks.router.replace).toHaveBeenCalledWith({ query: {} });
+    expect(mocks.projectTaskApi.createTask).not.toHaveBeenCalled();
+    await page.saveTask();
+    expect(mocks.projectTaskApi.createTask).not.toHaveBeenCalled();
+    page.form.value.dateFrom = "2026-12-12";
+    page.form.value.dateTo = "2026-12-13";
+    page.form.value.assigneeAccountId = 2;
+    await page.saveTask();
+    expect(mocks.projectTaskApi.createTask).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({
+        title: "改善課題",
+        detail: "AI作業の記録: #47",
+        dateFrom: "2026-12-12",
+        dateTo: "2026-12-13",
+        assigneeAccountId: 2,
+      })
+    );
+  });
+  it("利用中Projectでも参加権限が無ければ下書きを開かない", async () => {
+    const key = useTaskDraftStore().createDraft(5, { title: "改善", detail: "詳細" });
+    mocks.route.query.taskDraft = key;
+    mocks.projectApi.getProject.mockResolvedValue({ ...project, members: [] });
+    const page = useTaskBoardPage();
+    await page.initialize();
+    expect(page.isEditorOpen.value).toBe(false);
+    expect(page.errorMessages.value).not.toEqual([]);
+    expect(useTaskDraftStore().takeDraft(key, 5)).toBeNull();
+  });
+  it("再読込で消えた下書きは自動登録せず元のAI作業からの再操作を案内する", async () => {
+    mocks.route.query.taskDraft = "missing";
+    const page = useTaskBoardPage();
+    await page.initialize();
+    expect(page.isEditorOpen.value).toBe(false);
+    expect(page.errorMessages.value).toEqual([
+      "下書きを開けませんでした。元のAI作業からやり直してください。",
+    ]);
+    expect(mocks.projectTaskApi.createTask).not.toHaveBeenCalled();
+  });
+  it("破棄したBoardの遅い初期応答で次の画面向けの下書きを消費しない", async () => {
+    let resolveProject;
+    mocks.projectApi.getProject.mockReturnValue(
+      new Promise((resolve) => {
+        resolveProject = resolve;
+      })
+    );
+    const scope = effectScope();
+    const page = scope.run(useTaskBoardPage);
+    const running = page.initialize();
+    scope.stop();
+    const drafts = useTaskDraftStore();
+    const key = drafts.createDraft(5, { title: "新しい画面の改善", detail: "保持する" });
+    mocks.route.query.taskDraft = key;
+    resolveProject(structuredClone(project));
+    await running;
+    expect(page.isEditorOpen.value).toBe(false);
+    expect(drafts.takeDraft(key, 5)).toEqual({ title: "新しい画面の改善", detail: "保持する" });
   });
 });

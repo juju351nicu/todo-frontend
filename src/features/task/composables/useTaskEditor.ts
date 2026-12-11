@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import type { TaskDraftContent } from "@/features/task/types/taskDraft";
 import { ROUTE_NAMES } from "@/app/router/routeNames";
 import { useUserStore } from "@/features/auth/stores/user";
 import type {
@@ -171,8 +172,8 @@ export const useTaskEditor = (context: TaskBoardPageContext, permissions: TaskBo
 
   const priorityOptions = TASK_PRIORITY_OPTIONS;
 
-  /** 選択列を初期値にしてTask新規登録Dialogを開く。 */
-  const openTaskCreator = (taskStatusId?: number): void => {
+  /** 選択列を初期値に登録Dialogを開く。改善下書きでは担当・日付を推測せず、利用者の入力を待つ。 */
+  const openTaskCreator = (taskStatusId?: number, initialContent?: TaskDraftContent): void => {
     errorMessages.value = [];
     editorErrorMessages.value = [];
     successMessage.value = "";
@@ -191,6 +192,13 @@ export const useTaskEditor = (context: TaskBoardPageContext, permissions: TaskBo
       dateFrom: today,
       dateTo: today,
     };
+    if (initialContent) {
+      form.value.title = initialContent.title;
+      form.value.detail = initialContent.detail;
+      form.value.assigneeAccountId = null;
+      form.value.dateFrom = "";
+      form.value.dateTo = "";
+    }
     isEditorOpen.value = true;
   };
 

@@ -1,5 +1,5 @@
-import { computed, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import { useSessionExpiry } from "@/features/auth/composables/useSessionExpiry";
 import ProjectApi, { ProjectApiError } from "@/features/project/api/projectApi";
@@ -12,6 +12,7 @@ import type {
 } from "@/features/task/composables/taskBoardPageContext";
 import { useTaskBoardMove } from "@/features/task/composables/useTaskBoardMove";
 import { useTaskBoardPermissions } from "@/features/task/composables/useTaskBoardPermissions";
+import { TASK_DRAFT_QUERY_KEY, useTaskDraftStore } from "@/features/task/stores/taskDraft";
 import { useTaskEditor } from "@/features/task/composables/useTaskEditor";
 import {
   TASK_BOARD_ERROR_CODES,
@@ -36,6 +37,13 @@ const isTaskBoardApiError = (error: unknown): error is TaskBoardApiError =>
  */
 export const useTaskBoardPage = () => {
   const route = useRoute();
+  const router = useRouter();
+  const taskDrafts = useTaskDraftStore();
+  let acceptsTaskDraft = true;
+  if (getCurrentScope())
+    onScopeDispose(() => {
+      acceptsTaskDraft = false;
+    });
   const { expireSession } = useSessionExpiry();
 
   const board = ref<TaskBoard | null>(null);
@@ -200,6 +208,38 @@ export const useTaskBoardPage = () => {
     }
   };
 
+  /** 読込済みProjectの作成権限を確認し、一度だけ改善下書きを開く。本文をURLから復元しない。 */
+  const openRequestedTaskDraft = (): void => {
+    if (
+      !acceptsTaskDraft ||
+      projectId.value === null ||
+      project.value?.projectId !== projectId.value
+    )
+      return;
+    const key = route.query[TASK_DRAFT_QUERY_KEY];
+    if (key === undefined || isSaving.value || isArchiving.value) return;
+    const { [TASK_DRAFT_QUERY_KEY]: _taskDraft, ...remainingQuery } = route.query;
+    void router.replace({ query: remainingQuery });
+    if (
+      typeof key !== "string" ||
+      projectId.value === null ||
+      project.value?.projectId !== projectId.value ||
+      !permissions.canCreateTask.value ||
+      !permissions.canOperateProject.value ||
+      requestedTaskId.value !== null
+    ) {
+      if (typeof key === "string") taskDrafts.discardDraft(key);
+      errorMessages.value = ["改善Taskの下書きを開けません。登録先と権限を確認してください。"];
+      return;
+    }
+    const content = taskDrafts.takeDraft(key, projectId.value);
+    if (!content) {
+      errorMessages.value = ["下書きを開けませんでした。元のAI作業からやり直してください。"];
+      return;
+    }
+    taskEditor.openTaskCreator(undefined, content);
+  };
+
   /** 画面初期表示に必要なProject詳細とBoardを取得する。 */
   const initialize = async (): Promise<void> => {
     if (isLoading.value) {
@@ -209,6 +249,7 @@ export const useTaskBoardPage = () => {
     errorMessages.value = [];
     try {
       await loadBoardData();
+      openRequestedTaskDraft();
       if (requestedTaskId.value !== null) {
         await openTaskEditor(requestedTaskId.value);
       }
@@ -231,6 +272,13 @@ export const useTaskBoardPage = () => {
     }
     void openTaskEditor(taskId);
   });
+
+  watch(
+    () => route.query[TASK_DRAFT_QUERY_KEY],
+    () => {
+      if (!isLoading.value && project.value) openRequestedTaskDraft();
+    }
+  );
 
   /** Template適用後のBoardを再取得し、生成されたTask詳細を開く。 */
   const handleTemplateTaskCreated = async (task: TaskDetail): Promise<void> => {

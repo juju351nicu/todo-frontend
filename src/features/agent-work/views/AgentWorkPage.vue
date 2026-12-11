@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { useAgentWorkTaskDraft } from "@/features/agent-work/composables/useAgentWorkTaskDraft";
+import {
+  TASK_DETAIL_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
+} from "@/features/task/constants/taskLimits";
+import FieldCounter from "@/shared/components/FieldCounter.vue";
 import { useAgentWorkPage } from "@/features/agent-work/composables/useAgentWorkPage";
 import {
   getAgentWorkRecordKindLabel,
@@ -35,6 +41,7 @@ const {
   nextRecords,
   previousRecords,
 } = useAgentWorkPage();
+const improvement = useAgentWorkTaskDraft(selectedSession);
 const statuses = [
   { value: "RUNNING", label: "実行中・応答待ち" },
   { value: "FINISHED", label: "終了" },
@@ -169,6 +176,14 @@ const statuses = [
             <p v-if="record.artifacts" class="whitespace-pre-wrap wrap-anywhere">
               {{ record.artifacts }}
             </p>
+            <UButton
+              v-if="improvement.canPrepare.value"
+              class="mt-4"
+              color="neutral"
+              variant="outline"
+              @click="improvement.open(record)"
+              >改善Taskの下書きを作る</UButton
+            >
             <p v-if="record.gitHead" class="mt-4 text-sm text-muted wrap-anywhere">
               Git HEAD: {{ record.gitHead }}
             </p>
@@ -193,6 +208,83 @@ const statuses = [
             :disabled="!canNextRecords"
             @click="nextRecords"
             >次の記録</UButton
+          >
+        </div></template
+      >
+    </UModal>
+    <UModal
+      :open="improvement.isOpen.value"
+      :dismissible="!improvement.isNavigating.value"
+      :close="improvement.isNavigating.value ? false : undefined"
+      title="改善Taskの下書き"
+      description="登録先と内容を確認し、次の画面で担当者・日程を入力して登録します。"
+      @update:open="
+        (open) => {
+          if (!open) improvement.close();
+        }
+      "
+    >
+      <template #body>
+        <div class="space-y-4">
+          <StatusAlert v-if="improvement.wasTruncated.value" type="warning"
+            >元の記録が長いため一部を省略しています。必要な内容を確認して編集してください。</StatusAlert
+          >
+          <StatusAlert v-if="improvement.errorMessages.value.length" type="error"
+            ><p v-for="message in improvement.errorMessages.value" :key="message">
+              {{ message }}
+            </p></StatusAlert
+          >
+          <UFormField label="登録先Project" required
+            ><USelect
+              v-model="improvement.projectId.value"
+              :items="improvement.projectOptions.value"
+              :loading="improvement.isLoading.value"
+              :disabled="improvement.isLoading.value || improvement.isNavigating.value"
+              placeholder="Projectを選択"
+              class="w-full"
+          /></UFormField>
+          <div class="relative">
+            <UFormField label="改善Taskのタイトル" required>
+              <UInput
+                v-model="improvement.title.value"
+                :maxlength="TASK_TITLE_MAX_LENGTH"
+                :disabled="improvement.isNavigating.value"
+                class="w-full"
+              />
+            </UFormField>
+            <FieldCounter :value="improvement.title.value" :max="TASK_TITLE_MAX_LENGTH" />
+          </div>
+          <div class="relative">
+            <UFormField label="改善Taskの詳細" required>
+              <UTextarea
+                v-model="improvement.detail.value"
+                :maxlength="TASK_DETAIL_MAX_LENGTH"
+                :disabled="improvement.isNavigating.value"
+                :rows="10"
+                class="w-full"
+              />
+            </UFormField>
+            <FieldCounter :value="improvement.detail.value" :max="TASK_DETAIL_MAX_LENGTH" />
+          </div>
+        </div>
+      </template>
+      <template #footer
+        ><div class="flex w-full justify-end gap-3">
+          <UButton
+            color="neutral"
+            variant="outline"
+            :disabled="improvement.isNavigating.value"
+            @click="improvement.close"
+            >キャンセル</UButton
+          ><UButton
+            :loading="improvement.isNavigating.value"
+            :disabled="
+              improvement.isLoading.value ||
+              improvement.isNavigating.value ||
+              !improvement.projectId.value
+            "
+            @click="improvement.continueToTask"
+            >Taskの入力へ</UButton
           >
         </div></template
       >
