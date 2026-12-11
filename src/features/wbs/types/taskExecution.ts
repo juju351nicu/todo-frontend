@@ -72,6 +72,27 @@ export interface ExecutionMeasurement {
   recordedAt: string;
   /** 設定未関連の場合はnull。 */
   timerSessionId: number | null;
+  /** 保存時点の収集根拠。旧Responseの欠落や元根拠のない履歴は空として扱う。 */
+  sourceRepositories?: ExecutionSourceRepository[];
+}
+/** V1字句計測と比較する固定HEADのkebab-case宣言。実行回数・bindの真偽は含めない。 */
+export interface TemplateDiagnostics {
+  parser: string;
+  compilerVersion: string;
+  baseButtonCallSites: number;
+  staticNuxtUiCallSites: number;
+  boundNuxtUiCallSites: number;
+  vuetifyTemplateTags: number;
+}
+/** 元計測に保存したrepository観測値。過去の診断を現在のsourceで補完しない。 */
+export interface ExecutionSourceRepository {
+  name: string;
+  head: string;
+  baseButtonCallSites: number;
+  migratedBaseButtonCallSites: number;
+  vuetifyTemplateTags: number;
+  /** 未収集は欠落またはnull。0件とは区別する。 */
+  templateDiagnostics?: TemplateDiagnostics | null;
 }
 /** 同一Task・期間・認証本人に限定した日次比較のAPI Response。 */
 export interface ExecutionComparison {

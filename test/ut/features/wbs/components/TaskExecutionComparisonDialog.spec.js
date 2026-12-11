@@ -135,4 +135,54 @@ describe("本人の設定別実績Dialog", () => {
     expect(wrapper.text()).toContain("本人の進捗計測はありません");
     expect(wrapper.findAll("form")).toHaveLength(1);
   });
+  it("収集根拠を開いてV1の値と実宣言を区別し、診断のない過去分を0件と表示しない", async () => {
+    const value = props();
+    value.comparison.measurements[0].sourceRepositories = [
+      {
+        name: "transform",
+        head: "a".repeat(40),
+        baseButtonCallSites: 191,
+        migratedBaseButtonCallSites: 187,
+        vuetifyTemplateTags: 426,
+        templateDiagnostics: {
+          parser: "VUE_TEMPLATE_AST_V1",
+          compilerVersion: "3.5.44",
+          baseButtonCallSites: 188,
+          staticNuxtUiCallSites: 186,
+          boundNuxtUiCallSites: 2,
+          vuetifyTemplateTags: 374,
+        },
+      },
+      {
+        name: "transformEdi",
+        head: "b".repeat(40),
+        baseButtonCallSites: 89,
+        migratedBaseButtonCallSites: 87,
+        vuetifyTemplateTags: 168,
+      },
+    ];
+    value.comparison.measurements[0].schemaId = "OPTIMUS_NUXT_UI_V1";
+    wrapper = mountDialog(value);
+    const open = wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("計測#8の収集根拠"));
+    expect(open).toBeDefined();
+    await open.trigger("click");
+    for (const text of [
+      "V1収集値",
+      "コメント",
+      "BaseButton 191",
+      "BaseButton 188",
+      "静的nuxt-ui 186",
+      "明示bind 2",
+      "真偽は未評価",
+      "診断は未収集",
+      "進捗計算には使いません",
+      "3.5.44",
+      "a".repeat(40),
+    ]) {
+      expect(wrapper.text()).toContain(text);
+    }
+    expect(wrapper.text()).not.toContain("診断 0件");
+  });
 });

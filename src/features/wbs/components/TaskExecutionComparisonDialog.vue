@@ -9,6 +9,7 @@ import {
   isWithinExecutionSession,
 } from "@/features/wbs/utils/taskExecution";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
+import ProgressMeasurementSource from "@/features/wbs/components/ProgressMeasurementSource.vue";
 import { useDialogForm } from "@/shared/composables/useDialogForm";
 import { BUSINESS_TIME_ZONE } from "@/shared/utils/businessDate";
 
@@ -242,6 +243,7 @@ watch(
                 <th scope="col">適用差</th>
                 <th scope="col">Timer</th>
                 <th scope="col">schema</th>
+                <th scope="col">収集根拠</th>
               </tr>
             </thead>
             <tbody>
@@ -258,6 +260,13 @@ watch(
                   }}
                 </td>
                 <td>{{ measurement.schemaId }}</td>
+                <td>
+                  <ProgressMeasurementSource
+                    :measurement-id="measurement.measurementId"
+                    :schema-id="measurement.schemaId"
+                    :repositories="measurement.sourceRepositories ?? []"
+                  />
+                </td>
               </tr>
             </tbody>
           </table>
