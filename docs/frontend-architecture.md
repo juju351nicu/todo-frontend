@@ -811,3 +811,11 @@ APIのRequest / Responseを変更する場合は、Backendの`/v3/api-docs`ま�
 明示再読込と画面復帰時だけ更新し、定期pollingしない。表示の経過秒と応答待ちはBackendのsnapshotを使い、人の工数へ加算しない。別作業への切替、Dialog close、account変更、401・403・404、画面破棄では先行応答を失効させる。通信失敗は同じ検索の直前表示を保持する。成果本文と参照先はtextとして描画し、自動実行・外部取得・HTML描画しない。
 
 AI作業のbrowser契約は`npm run test:e2e:agent-work`で実行する。合成SessionとAPI応答を使う6ケースで、案件・応答待ち・成果text・状態filter・空一覧・mobile幅・401・権限なしを確認する。既存の`E2E_SKIP_DATABASE_FIXTURE=true`を指定するため実DBへfixtureを追加せず、認証情報を保存しない。実ServiceとSQL・再送・並行処理はBackendのHTTP／MySQL／実STDIOを正本とする。
+
+### AI作業から改善Taskを登録する
+
+各記録の「改善Taskの下書きを作る」は、TASK_READ/TASK_CREATE/PROJECT_READを持つ本人に表示する。`useAgentWorkTaskDraft`が参照可能なACTIVE Projectを取得し、登録先とタイトル/詳細を利用者が確認する。要約・検証・資料はtextとして扱い、元Task/Projectと記録IDを先頭へ残す。Taskの45/1000文字上限を超える記録は省略を案内し、登録前に編集できる。
+
+`features/task/stores/taskDraft.ts`は登録前の入力を一度だけメモリーで渡し、URLには識別子だけを使う。本文をWeb Storageへ保存せず、利用者変更・権限喪失で破棄する。Boardは取得済みProject/参加権限を確認して既存のTask登録Dialogへ入力を渡す。担当・日付は未入力から利用者が決め、保存操作までTaskを作らない。既存Task APIで登録した後は通常のBoard/Taskの状態として追跡する。BackendのAI記録やTask契約、MCP tool、DB構造は変更しない。
+
+ブラウザ契約は従来6ケースと、改善Task登録から再読込・詳細の元記録確認、mobileのキャンセル、作成権限なしの3ケース。APIを合成したUI検証であり、実DBへの登録検証とは区別する。共通Modal/Selectは公式Nuxt UI MCPの使用例と導入済み4.12を照合し、標準部品のまま使う。
