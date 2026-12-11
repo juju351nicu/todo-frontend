@@ -819,3 +819,10 @@ AI作業のbrowser契約は`npm run test:e2e:agent-work`で実行する。合成
 `features/task/stores/taskDraft.ts`は登録前の入力を一度だけメモリーで渡し、URLには識別子だけを使う。本文をWeb Storageへ保存せず、利用者変更・権限喪失で破棄する。Boardは取得済みProject/参加権限を確認して既存のTask登録Dialogへ入力を渡す。担当・日付は未入力から利用者が決め、保存操作までTaskを作らない。既存Task APIで登録した後は通常のBoard/Taskの状態として追跡する。BackendのAI記録やTask契約、MCP tool、DB構造は変更しない。
 
 ブラウザ契約は従来6ケースと、改善Task登録から再読込・詳細の元記録確認、mobileのキャンセル、作成権限なしの3ケース。APIを合成したUI検証であり、実DBへの登録検証とは区別する。共通Modal/Selectは公式Nuxt UI MCPの使用例と導入済み4.12を照合し、標準部品のまま使う。
+
+
+### 製品別の変更と作業配分
+
+AI作業の任意workProfileを対象製品・開始時の方針・分類別経過として表示する。未分類をProject名やpathから推測しない。製品別レポートはuseAgentWorkReportで独立して取得し、開始日（日本時間、最大31日）を入力して対象区間の全経過を表示する。方針は区間ごとの配分と並べ、根拠付き変更の内容と正式計測を確認する。作業記録数を改善件数・進捗率へ変換しない。
+
+期間・本人変更・権限喪失・破棄で古い応答を失効させ、初期表示・明示更新・画面復帰だけで取得する。省略flagと製品別変更記録数を使って、表示上限と未記録を区別する。区間の全記録は親の既存Dialog・pagingへ接続する。割合バーの読み上げ名はNuxt UI ProgressのgetValueLabelを使う。

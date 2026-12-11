@@ -38,10 +38,143 @@ const SESSIONS = [
   },
 ];
 
+/** 製品別変更・未分類の記録・正式計測を区別する報告fixture。 */
+const workReport = (dateFrom: string, dateTo: string) => {
+  const profile = {
+    productKey: "WORK_MANAGEMENT",
+    productName: "Work Management",
+    workGuidance: "実装を優先し、変更対象の検証を選ぶ。資料は最小限にする。",
+    activityCode: "VERIFICATION",
+    activityMillis: {
+      IMPLEMENTATION: 60000,
+      INVESTIGATION: 0,
+      VERIFICATION: 60000,
+      DOCUMENTATION: 0,
+    },
+  };
+  const source = {
+    ...SESSIONS[0],
+    taskId: 1150,
+    threadLabel: "Work Managementの改善",
+    workProfile: profile,
+  };
+  const change = {
+    projectId: 1,
+    taskId: 1150,
+    record: {
+      recordId: 9001,
+      sessionId: FIRST,
+      kind: "CHECKPOINT",
+      summary: "変更記録",
+      changeType: "FEATURE",
+      changeSummary: "MCPから改善要望を保存できる",
+      verification: "実MySQLで保存・再取得を確認",
+      artifacts: "https://example.invalid/never-fetch",
+      gitHead: "a".repeat(40),
+      recordedAt: NOW,
+    },
+  };
+  return {
+    dateFrom,
+    dateTo,
+    serverTime: NOW,
+    recordCount: 47,
+    unclassifiedRecordCount: 1,
+    changesTruncated: false,
+    progressTruncated: false,
+    products: [
+      {
+        productKey: "WORK_MANAGEMENT",
+        productName: "Work Management",
+        recordCount: 2,
+        changeRecordCount: 1,
+        sessions: [
+          source,
+          {
+            ...source,
+            sessionId: "33333333-3333-4333-8333-333333333333",
+            threadLabel: "Work Managementの調査",
+            workProfile: {
+              ...profile,
+              workGuidance: "障害原因の調査を優先する",
+              activityCode: "INVESTIGATION",
+              activityMillis: {
+                IMPLEMENTATION: 0,
+                INVESTIGATION: 30000,
+                VERIFICATION: 0,
+                DOCUMENTATION: 0,
+              },
+            },
+          },
+        ],
+        changes: [change],
+        activityMillis: { ...profile.activityMillis, INVESTIGATION: 30000 },
+        unclassifiedMillis: 0,
+      },
+      {
+        productKey: "OPTIMUS_EDI",
+        productName: "Optimus EDI",
+        recordCount: 44,
+        changeRecordCount: 1,
+        sessions: [
+          {
+            ...source,
+            workProfile: { ...profile, productKey: "OPTIMUS_EDI", productName: "Optimus EDI" },
+            taskId: 1125,
+          },
+        ],
+        changes: [
+          {
+            ...change,
+            taskId: 1125,
+            record: {
+              ...change.record,
+              recordId: 9002,
+              changeSummary: "パスワード再発行の外枠を移行",
+              verification: "対象ブラウザ検証",
+              artifacts: "results/optimus.json",
+            },
+          },
+        ],
+        activityMillis: profile.activityMillis,
+        unclassifiedMillis: 0,
+      },
+      {
+        productKey: null,
+        productName: "未分類",
+        recordCount: 1,
+        changeRecordCount: 0,
+        sessions: [SESSIONS[1]],
+        changes: [],
+        activityMillis: { IMPLEMENTATION: 0, INVESTIGATION: 0, VERIFICATION: 0, DOCUMENTATION: 0 },
+        unclassifiedMillis: 20000,
+      },
+    ],
+    progressMeasurements: [
+      {
+        measurementId: 263,
+        projectId: 1,
+        taskId: 1125,
+        schemaId: "OPTIMUS_NUXT_UI_V1",
+        previousProgressPercent: 60.64,
+        progressPercent: 60.77,
+        recordedAt: NOW,
+      },
+    ],
+  };
+};
+
 /** Sessionと業務応答を合成し、実DB・資格情報・外部参照を使わず表示と操作を確認する。 */
 const mockApplication = async (
   page: Page,
-  options: { empty?: boolean; unauthorized?: boolean; readable?: boolean; creatable?: boolean } = {}
+  options: {
+    empty?: boolean;
+    unauthorized?: boolean;
+    readable?: boolean;
+    creatable?: boolean;
+    report?: boolean;
+    truncated?: boolean;
+  } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
   let savedTask: Record<string, unknown> | null = null;
@@ -125,6 +258,27 @@ const mockApplication = async (
       const sessions =
         options.empty || url.searchParams.get("statusCode") === "FINISHED" ? [] : SESSIONS;
       body = { sessions, totalElements: sessions.length, serverTime: NOW };
+    } else if (url.pathname === "/api/v1/agent-work-report") {
+      const dateFrom = url.searchParams.get("dateFrom") ?? "2026-12-11";
+      const dateTo = url.searchParams.get("dateTo") ?? "2026-12-12";
+      body = options.report
+        ? workReport(dateFrom, dateTo)
+        : {
+            dateFrom,
+            dateTo,
+            serverTime: NOW,
+            products: [],
+            progressMeasurements: [],
+            recordCount: 0,
+            unclassifiedRecordCount: 0,
+            changesTruncated: false,
+            progressTruncated: false,
+          };
+      if (options.truncated && options.report) {
+        const payload = body as ReturnType<typeof workReport>;
+        payload.changesTruncated = true;
+        payload.products[1]!.changes = [];
+      }
     } else if (url.pathname === "/api/v1/csrf") {
       body = {
         headerName: "X-XSRF-TOKEN",
@@ -202,7 +356,7 @@ test("並行する案件・応答待ち・成果を表示し参照本文をHTML�
   await expect(page.getByRole("heading", { name: "Optimus移行" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "DINOS調査" })).toBeVisible();
   await expect(page.getByText("応答待ち", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Optimus移行の成果・検証を見る" }).click();
+  await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("検証結果を保存しました")).toBeVisible();
   await expect(dialog.getByText("<img src=x onerror=alert(1)>", { exact: true })).toBeVisible();
@@ -269,7 +423,7 @@ test("TASK_READなしではAI作業の取得を行わない", async ({ page }) =
 test("AI記録から登録先を選び改善Taskを登録し、再読込後も元記録を追跡できる", async ({ page }) => {
   const fixture = await mockApplication(page, { creatable: true });
   await page.goto("/agent-work");
-  await page.getByRole("button", { name: "Optimus移行の成果・検証を見る" }).click();
+  await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
   await page.getByRole("button", { name: "改善Taskの下書きを作る" }).click();
   const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
   await expect(draft).toBeVisible();
@@ -325,7 +479,7 @@ test("改善下書きをキャンセルしてもTaskは登録されない", asyn
   await page.setViewportSize({ width: 390, height: 844 });
   const fixture = await mockApplication(page, { creatable: true });
   await page.goto("/agent-work");
-  await page.getByRole("button", { name: "Optimus移行の成果・検証を見る" }).click();
+  await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
   await page.getByRole("button", { name: "改善Taskの下書きを作る" }).click();
   const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
   const dimensions = await page.evaluate(() => ({
@@ -341,6 +495,84 @@ test("改善下書きをキャンセルしてもTaskは登録されない", asyn
 test("参照権限だけの利用者には改善Taskの作成を表示しない", async ({ page }) => {
   await mockApplication(page);
   await page.goto("/agent-work");
-  await page.getByRole("button", { name: "Optimus移行の成果・検証を見る" }).click();
+  await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
   await expect(page.getByRole("button", { name: "改善Taskの下書きを作る" })).toHaveCount(0);
+});
+
+test("製品別の実装・修正を記録件数と区別し作業方針・配分・正式計測を確認できる", async ({
+  page,
+}, testInfo) => {
+  const external: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://example.invalid")) external.push(request.url());
+  });
+  await mockApplication(page, { report: true });
+  await page.goto("/agent-work");
+  const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+  await expect(report.getByRole("heading", { name: "Work Management", exact: true })).toBeVisible();
+  await expect(report.getByRole("heading", { name: "Optimus EDI", exact: true })).toBeVisible();
+  await expect(report.getByText(/作業記録 47件/)).toBeVisible();
+  await expect(report.getByText("MCPから改善要望を保存できる", { exact: true })).toBeVisible();
+  await expect(report.getByText("パスワード再発行の外枠を移行", { exact: true })).toBeVisible();
+  await expect(report.getByText("実MySQLで保存・再取得を確認", { exact: true })).toBeVisible();
+  await expect(report.getByText(/60.64% → 60.77%/)).toBeVisible();
+  await expect(report.getByText(/製品・作業分類は未記録です/)).toBeVisible();
+  await report.getByText("区間ごとの作業方針", { exact: true }).first().click();
+  await expect(
+    report
+      .getByText("実装を優先し、変更対象の検証を選ぶ。資料は最小限にする。", { exact: true })
+      .first()
+  ).toBeVisible();
+  await expect(
+    report.getByRole("progressbar", { name: "Work Managementの実装の割合" })
+  ).toHaveAttribute("aria-valuenow", "40");
+  await expect(report.getByText("障害原因の調査を優先する", { exact: true })).toBeVisible();
+  await expect(report.getByText("00:00:30・100%", { exact: true })).toBeVisible();
+  await report
+    .getByRole("button", { name: "Work Managementの改善の全記録を見る", exact: true })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("dialog").getByText("検証結果を保存しました", { exact: true })
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(external).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath("work-report-desktop.png"), fullPage: true });
+  await page.reload();
+  await expect(page.getByText("MCPから改善要望を保存できる", { exact: true })).toBeVisible();
+});
+
+test("作業レポートは狭幅で横にはみ出さず不正期間で通信しない", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApplication(page, { report: true });
+  await page.goto("/agent-work");
+  await expect(page.getByRole("heading", { name: "Work Management", exact: true })).toBeVisible();
+  const dimensions = await page.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    viewport: innerWidth,
+  }));
+  expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport);
+  await page.screenshot({ path: testInfo.outputPath("work-report-mobile.png"), fullPage: true });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/agent-work-report")) requests.push(request.url());
+  });
+  await page.getByLabel("作業開始日（から）", { exact: true }).fill("2026-01-01");
+  await page.getByLabel("作業開始日（まで）", { exact: true }).fill("2026-12-12");
+  await page.getByRole("button", { name: "レポートを更新", exact: true }).click();
+  await expect(
+    page.getByText("開始日の範囲を31日以内で指定してください。", { exact: true })
+  ).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+test("表示上限で省略された製品の変更を記録なしと誤表示しない", async ({ page }) => {
+  await mockApplication(page, { report: true, truncated: true });
+  await page.goto("/agent-work");
+  await expect(
+    page.getByText(
+      "この製品の変更記録は表示上限のため省略されています。区間の作業記録から確認してください。",
+      { exact: true }
+    )
+  ).toBeVisible();
 });

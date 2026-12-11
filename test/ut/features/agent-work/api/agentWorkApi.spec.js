@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentWorkApiError,
+  getAgentWorkReport,
   getAgentWorkRecords,
   getAgentWorkSessions,
 } from "@/features/agent-work/api/agentWorkApi";
@@ -48,5 +49,17 @@ describe("AI作業APIの読取契約", () => {
     );
     mocks.getRequest.mockResolvedValue(new Response("not-json", { status }));
     await expect(getAgentWorkSessions(undefined, 20, 0)).rejects.toBeInstanceOf(AgentWorkApiError);
+  });
+  it("開始日範囲をレポートAPIへ送り欠落配列だけを正規化する", async () => {
+    mocks.getRequest.mockResolvedValue(
+      new Response(JSON.stringify({ recordCount: 47 }), { status: 200 })
+    );
+    const report = await getAgentWorkReport("2026-12-11", "2026-12-12");
+    expect(mocks.getRequest).toHaveBeenCalledWith(
+      "/api/v1/agent-work-report?dateFrom=2026-12-11&dateTo=2026-12-12"
+    );
+    expect(report.products).toEqual([]);
+    expect(report.progressMeasurements).toEqual([]);
+    expect(report.recordCount).toBe(47);
   });
 });
