@@ -846,3 +846,9 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 改善課題のbrowserは`npx playwright test --project=chromium-improvements --workers=1 --no-deps`で実行する。合成Session/APIによる画面・Task登録の契約検証であり、実DBの保存とは区別する。実DBの課題保存/参照/状態更新は既存のBackend/MySQL/MCPの契約を使う。操作候補の一覧metadata追加にDB schema変更は不要。
 
 DB fixtureは各実DB journeyが依存する`auth-setup-<fixture>`だけが準備する。認証testのtagとprojectのmetadataを対応させ、改善課題・AI作業・公開画面のprojectはDB setupへ依存させない。global setupは認証fileとrun専用の非公開準備記録だけを初期化する。SQL実行前に対象を記録し、global teardownは部分失敗した対象を含め、今回準備を開始したfixtureだけを回収する。回収失敗でも残りとCookie fileを処理し、失敗対象の記録を残す。合成APIのprojectは除外環境変数なしでもDBを呼ばず、`E2E_SKIP_DATABASE_FIXTURE=true`によるSQL非実行の指定も引き続き使える。fixtureのSQLと通常Task・人実績の処理は変更しない。
+
+### 改善課題の対象製品
+
+一覧・詳細にWork Management／Optimus Main／Optimus EDI／未分類を表示し、対象製品・状態・キー・cursorを検索条件として扱う。分類は現在の一覧metadataを使い、旧Backendの欠落は「未記録」として編集・製品filterを許可しない。接続先が製品条件に未対応になった場合は全製品へ戻し、条件が無視された結果を絞り込み済みとして表示しない。件名やProjectから製品を推測しない。Task下書きには記録された対象製品だけを元の出所に追加し、未記録の既存下書き本文は維持する。
+
+`useImprovementEditor`は状態/製品編集で現在権限、対象/編集期間、再送command、二重保存、409後の最新確認と入力保持を共有する。両方の編集を同時に開かず、保存中は詳細のEsc・外側click・取消を防ぐ。競合後は課題versionと現在の分類・両操作の可否を再取得する。遅い再取得はmetadataを更新する前にも所有世代を検査する。入力復元は製品の選択だけを戻し、最新の識別子・versionを保持する。製品の保存にも共通CSRFと型付きAPI errorを使い、Task・対応状態を同時に変更しない。

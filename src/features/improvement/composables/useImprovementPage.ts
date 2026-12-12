@@ -5,22 +5,26 @@ import {
   getImprovements,
   ImprovementApiError,
   updateImprovementStatus,
+  updateImprovementProduct,
 } from "@/features/improvement/api/improvementApi";
 import type {
   Improvement,
   ImprovementPage,
   ImprovementStatus,
   ImprovementStatusInput,
-  ImprovementStatusRequest,
-  ImprovementStatusSubmission,
+  ImprovementProductInput,
+  ImprovementProductKey,
 } from "@/features/improvement/types/improvement";
 import {
   isValidImprovementKeyFilter,
   IMPROVEMENT_KEY_MAX_LENGTH,
   isImprovementStatus,
   isValidImprovementStatusInput,
+  isImprovementProductKey,
+  getImprovementProductLabel,
 } from "@/features/improvement/utils/improvement";
 import { buildImprovementIssueTaskDraft } from "@/features/improvement/utils/improvementTaskDraft";
+import { useImprovementEditor } from "@/features/improvement/composables/useImprovementEditor";
 import ProjectApi from "@/features/project/api/projectApi";
 import type { ProjectSummary } from "@/features/project/types/project";
 import { useTaskDraftPreparation } from "@/features/task/composables/useTaskDraftPreparation";
@@ -29,9 +33,6 @@ import { createLatestRequestTracker } from "@/shared/utils/latestRequest";
 
 /** Backendの100件上限以下に制限した一回の表示件数。 */
 const PAGE_SIZE = 20;
-const STATUS_CONFLICT_MESSAGE =
-  "ほかの操作で更新されています。最新状態を確認してから保存してください。入力内容は保持しています。";
-
 /**
  * 参照可能なProjectの改善課題を検索・cursor移動し、対応状態の更新とTask下書きを準備する。
  * 認証・Project・条件変更と破棄で古い応答を失効させる。定期polling・Task/課題の自動登録は行わない。
@@ -49,29 +50,21 @@ export const useImprovementPage = () => {
   const projectId = ref<number | undefined>();
   const statusFilter = ref<ImprovementStatus | "ALL">("ALL");
   const keyFilter = ref("");
+  const productFilter = ref<ImprovementProductKey | "ALL">("ALL");
   const page = ref<ImprovementPage | null>(null);
   const selectedImprovement = ref<Improvement | null>(null);
+  const canFilterProducts = computed(() => page.value?.productKeysByImprovementId !== undefined);
   const errorMessages = ref<string[]>([]);
   const isProjectsLoading = ref(false);
   const hasLoadedProjects = ref(false);
   const isLoading = ref(false);
   const noticeMessage = ref("");
-  const isStatusEditing = ref(false);
-  const isSavingStatus = ref(false);
-  const isRefreshingStatus = ref(false);
-  const statusErrorMessages = ref<string[]>([]);
-  const statusNeedsRefresh = ref(false);
-  const statusPreviousDraft = ref<ImprovementStatusInput | null>(null);
-  const statusEditorKey = ref(0);
-  const isStatusBusy = computed(() => isSavingStatus.value || isRefreshingStatus.value);
   const statusPermission = computed(() => user.hasPermission("TASK_UPDATE"));
+  const isEditorBusy = computed(() => statusEditor.isBusy.value || productEditor.isBusy.value);
   const currentCursor = ref<number | undefined>();
   const previousCursors = ref<(number | undefined)[]>([]);
   const listRequests = createLatestRequestTracker();
   const projectRequests = createLatestRequestTracker();
-  const statusRequests = createLatestRequestTracker();
-  let refreshListOnDetailClose = false;
-  let statusCommand: { fingerprint: string; request: ImprovementStatusRequest } | null = null;
   let disposed = false;
   let activeQuery: string | null = null;
   let appliedKey = "";
@@ -85,7 +78,7 @@ export const useImprovementPage = () => {
       value: project.projectId,
     }))
   );
-  const canUpdateSelectedStatus = computed(() => {
+  const canUpdateSelected = (identifiers: number[] | undefined): boolean => {
     const selected = selectedImprovement.value;
     return (
       canRead.value &&
@@ -93,31 +86,86 @@ export const useImprovementPage = () => {
       !isLoading.value &&
       selected !== null &&
       selected.projectId === projectId.value &&
-      isImprovementStatus(selected.statusCode) &&
       projects.value.some(
         (project) => project.projectId === selected.projectId && project.status === "ACTIVE"
       ) &&
-      (page.value?.statusUpdatableImprovementIds?.includes(selected.improvementId) ?? false)
+      (identifiers?.includes(selected.improvementId) ?? false)
     );
-  });
-
-  /** 開き直した画面へ古い保存通知・応答や再送commandを持ち越さない。 */
-  const clearStatusEditor = (): void => {
-    statusRequests.begin();
-    statusEditorKey.value += 1;
-    isStatusEditing.value = false;
-    isSavingStatus.value = false;
-    isRefreshingStatus.value = false;
-    statusErrorMessages.value = [];
-    statusNeedsRefresh.value = false;
-    statusPreviousDraft.value = null;
-    statusCommand = null;
-    refreshListOnDetailClose = false;
   };
+  const canUpdateSelectedStatus = computed(
+    () =>
+      canUpdateSelected(page.value?.statusUpdatableImprovementIds) &&
+      isImprovementStatus(selectedImprovement.value?.statusCode)
+  );
+  const canUpdateSelectedProduct = computed(
+    () =>
+      canUpdateSelected(page.value?.productUpdatableImprovementIds) &&
+      isImprovementProductKey(
+        selectedImprovement.value
+          ? page.value?.productKeysByImprovementId?.[selectedImprovement.value.improvementId]
+          : undefined
+      )
+  );
+  const editorContextKey = (): string | null => {
+    const selected = selectedImprovement.value;
+    return !disposed && canRead.value && selected && selected.projectId === projectId.value
+      ? `${user.accountId}:${selected.projectId}:${selected.improvementId}`
+      : null;
+  };
+  const editorOptions = {
+    selected: selectedImprovement,
+    contextKey: editorContextKey,
+    reloadPage: () => loadPage(currentCursor.value),
+    reloadTarget: (selected: Improvement, isCurrent: () => boolean) =>
+      reloadEditorTarget(selected, isCurrent),
+    onAccessFailure: (error: unknown) => handleEditorAccessFailure(error),
+    onMissingTarget: () => {
+      clearList();
+      errorMessages.value = ["更新対象の改善課題が見つかりません。再検索してください。"];
+    },
+  };
+  const statusEditor = useImprovementEditor<ImprovementStatusInput>({
+    ...editorOptions,
+    canWrite: canUpdateSelectedStatus,
+    readInput: (input) =>
+      isValidImprovementStatusInput(input)
+        ? { statusCode: input.statusCode, resolution: input.resolution }
+        : null,
+    persist: (selected, request) =>
+      updateImprovementStatus(selected.projectId, selected.improvementId, request),
+    onAccepted: () => {
+      noticeMessage.value = "対応状況の変更を受け付けました。";
+    },
+    invalidMessage: "対応状態と対応結果を確認してください。解決時は検証内容が必要です。",
+  });
+  const productEditor = useImprovementEditor<ImprovementProductInput>({
+    ...editorOptions,
+    canWrite: canUpdateSelectedProduct,
+    readInput: (input) =>
+      typeof input === "object" &&
+      input !== null &&
+      "productKey" in input &&
+      isImprovementProductKey(input.productKey)
+        ? { productKey: input.productKey }
+        : null,
+    persist: (selected, request) =>
+      updateImprovementProduct(selected.projectId, selected.improvementId, request),
+    onAccepted: () => {
+      noticeMessage.value = "対象製品の変更を受け付けました。";
+    },
+    invalidMessage: "対象製品を選択してください。",
+  });
+  /** 別の対象・Project・利用者へ未確定の編集と再送commandを持ち越さない。 */
+  const clearEditors = (): void => {
+    statusEditor.clear();
+    productEditor.clear();
+  };
+  const getProductLabel = (identifier: number): string =>
+    getImprovementProductLabel(page.value?.productKeysByImprovementId?.[identifier]);
 
   /** 新しい表示対象では古い一覧・詳細・下書きとcursorを残さない。 */
   const clearList = (): void => {
-    clearStatusEditor();
+    clearEditors();
     noticeMessage.value = "";
     listRequests.begin();
     activeQuery = null;
@@ -189,11 +237,11 @@ export const useImprovementPage = () => {
       !projects.value.some((project) => project.projectId === sourceProjectId)
     )
       return false;
-    const query = `${sourceProjectId}:${statusFilter.value}:${appliedKey}:${beforeId ?? "first"}`;
+    const query = `${sourceProjectId}:${statusFilter.value}:${productFilter.value}:${appliedKey}:${beforeId ?? "first"}`;
     if (activeQuery === query) return false;
     activeQuery = query;
     const isCurrent = listRequests.begin();
-    clearStatusEditor();
+    clearEditors();
     isLoading.value = true;
     selectedImprovement.value = null;
     errorMessages.value = [];
@@ -203,9 +251,14 @@ export const useImprovementPage = () => {
         statusFilter.value === "ALL" ? undefined : statusFilter.value,
         appliedKey || undefined,
         beforeId,
-        PAGE_SIZE
+        PAGE_SIZE,
+        productFilter.value === "ALL" ? undefined : productFilter.value
       );
       if (!isCurrent()) return false;
+      if (productFilter.value !== "ALL" && loaded.productKeysByImprovementId === undefined) {
+        productFilter.value = "ALL";
+        return false;
+      }
       page.value = loaded;
       currentCursor.value = beforeId;
       return true;
@@ -256,16 +309,17 @@ export const useImprovementPage = () => {
         item.improvementId === improvement.improvementId && item.projectId === projectId.value
     );
     if (current) {
-      clearStatusEditor();
+      clearEditors();
       selectedImprovement.value = current;
     }
   };
   /** 状態の再取得後だけ一覧も更新し、通常の閲覧取消でAPIを増やさない。 */
   const closeDetail = (): void => {
-    if (isStatusBusy.value) return;
-    const shouldRefresh = refreshListOnDetailClose || statusNeedsRefresh.value;
+    if (isEditorBusy.value) return;
+    const shouldRefresh =
+      statusEditor.needsListRefresh.value || productEditor.needsListRefresh.value;
     const cursor = currentCursor.value;
-    clearStatusEditor();
+    clearEditors();
     selectedImprovement.value = null;
     if (shouldRefresh && canRead.value) void loadPage(cursor);
   };
@@ -273,42 +327,8 @@ export const useImprovementPage = () => {
   const handleDetailVisibility = (open: boolean): void => {
     if (!open) closeDetail();
   };
-  /** 一覧が通知した現在の更新範囲だけで編集を開く。 */
-  const openStatusEditor = (): void => {
-    if (disposed || !canUpdateSelectedStatus.value || isStatusBusy.value || isStatusEditing.value)
-      return;
-    statusRequests.begin();
-    statusEditorKey.value += 1;
-    statusCommand = null;
-    statusPreviousDraft.value = null;
-    statusErrorMessages.value = statusNeedsRefresh.value ? [STATUS_CONFLICT_MESSAGE] : [];
-    isStatusEditing.value = true;
-  };
-  /** 競合した対象には再読込を要求したまま、未確定の入力だけを破棄する。 */
-  const cancelStatusEditing = (): void => {
-    if (isStatusBusy.value) return;
-    statusRequests.begin();
-    statusEditorKey.value += 1;
-    isStatusEditing.value = false;
-    statusErrorMessages.value = [];
-    statusPreviousDraft.value = null;
-    statusCommand = null;
-  };
-  /** 認証・参照先・編集期間の変化後に、保存や再取得の結果を反映しない。 */
-  const beginStatusRequest = (selected: Improvement) => {
-    const accountId = user.accountId;
-    const isLatest = statusRequests.begin();
-    return () =>
-      !disposed &&
-      isLatest() &&
-      canRead.value &&
-      user.accountId === accountId &&
-      projectId.value === selected.projectId &&
-      selectedImprovement.value?.projectId === selected.projectId &&
-      selectedImprovement.value?.improvementId === selected.improvementId;
-  };
   /** 保存権限の拒否と参照先の消失は旧表示を除き、401は共通のSession破棄へ渡す。 */
-  const handleStatusAccessFailure = async (error: unknown): Promise<boolean> => {
+  const handleEditorAccessFailure = async (error: unknown): Promise<boolean> => {
     if (isUnauthorizedApiError(error)) {
       await expireSession(clearAll);
       return true;
@@ -322,133 +342,59 @@ export const useImprovementPage = () => {
     }
     return false;
   };
-  /**
-   * 同じ内容の明示再試行だけでcommandKeyを再利用する。受理Responseは履歴なので一覧を再取得する。
-   * 古いform・別の対象・競合の未確認状態からの保存は開始しない。
-   */
-  const saveStatus = async (submission: ImprovementStatusSubmission): Promise<void> => {
-    const selected = selectedImprovement.value;
-    if (
-      disposed ||
-      !submission ||
-      !isStatusEditing.value ||
-      !canUpdateSelectedStatus.value ||
-      isStatusBusy.value ||
-      statusNeedsRefresh.value ||
-      selected === null ||
-      submission.editorKey !== statusEditorKey.value ||
-      submission.projectId !== selected.projectId ||
-      submission.improvementId !== selected.improvementId ||
-      submission.version !== selected.version
-    )
-      return;
-    if (!isValidImprovementStatusInput(submission)) {
-      statusErrorMessages.value = [
-        "対応状態と対応結果を確認してください。解決時は検証内容が必要です。",
-      ];
-      return;
-    }
-    const input = { statusCode: submission.statusCode, resolution: submission.resolution };
-    const fingerprint = JSON.stringify({
-      projectId: selected.projectId,
-      improvementId: selected.improvementId,
-      version: selected.version,
-      ...input,
-    });
-    if (statusCommand?.fingerprint !== fingerprint) {
-      statusCommand = {
-        fingerprint,
-        request: { ...input, version: selected.version, commandKey: crypto.randomUUID() },
+  /** 最新の対象を取得し、ページ内のその課題だけの現在権限と製品metadataを更新する。 */
+  const reloadEditorTarget = async (
+    selected: Improvement,
+    isCurrent: () => boolean
+  ): Promise<Improvement | null> => {
+    const context = editorContextKey();
+    const loaded = await getImprovements(
+      selected.projectId,
+      undefined,
+      selected.improvementKey,
+      undefined,
+      1
+    );
+    if (!isCurrent() || context === null || context !== editorContextKey()) return null;
+    const current = loaded.improvements.find(
+      (item) =>
+        item.improvementId === selected.improvementId &&
+        item.projectId === selected.projectId &&
+        item.improvementKey === selected.improvementKey
+    );
+    if (!current) return null;
+    if (page.value) {
+      const mergeAllowed = (
+        previous: number[] | undefined,
+        latest: number[] | undefined
+      ): number[] =>
+        page
+          .value!.improvements.filter((item) =>
+            item.improvementId === current.improvementId
+              ? latest?.includes(item.improvementId)
+              : previous?.includes(item.improvementId)
+          )
+          .map((item) => item.improvementId);
+      const productKeys = { ...page.value.productKeysByImprovementId };
+      delete productKeys[current.improvementId];
+      const productKey = loaded.productKeysByImprovementId?.[current.improvementId];
+      if (typeof productKey === "string") productKeys[current.improvementId] = productKey;
+      page.value = {
+        ...page.value,
+        statusUpdatableImprovementIds: mergeAllowed(
+          page.value.statusUpdatableImprovementIds,
+          loaded.statusUpdatableImprovementIds
+        ),
+        productUpdatableImprovementIds: mergeAllowed(
+          page.value.productUpdatableImprovementIds,
+          loaded.productUpdatableImprovementIds
+        ),
+        productKeysByImprovementId: productKeys,
       };
     }
-    const request = statusCommand.request;
-    const isCurrent = beginStatusRequest(selected);
-    isSavingStatus.value = true;
-    statusErrorMessages.value = [];
-    try {
-      await updateImprovementStatus(selected.projectId, selected.improvementId, request);
-      if (!isCurrent()) return;
-      noticeMessage.value = "対応状況の変更を受け付けました。";
-      await loadPage(currentCursor.value);
-    } catch (error: unknown) {
-      if (!isCurrent() || (await handleStatusAccessFailure(error))) return;
-      if (!isCurrent()) return;
-      if (error instanceof ImprovementApiError && error.status === 409) {
-        statusNeedsRefresh.value = true;
-        statusPreviousDraft.value = input;
-        statusCommand = null;
-        statusErrorMessages.value = [STATUS_CONFLICT_MESSAGE];
-      } else {
-        statusErrorMessages.value = [
-          error instanceof ImprovementApiError && error.status === 400
-            ? "対応状態と対応結果を確認してください。"
-            : "保存結果を確認できませんでした。同じ内容で再試行するか、閉じて一覧を再検索してください。",
-        ];
-      }
-    } finally {
-      if (isCurrent()) isSavingStatus.value = false;
-    }
-  };
-  /** 競合後は最新のversionと権限を読み、入力を別に保持して明示的に再検討できるようにする。 */
-  const refreshStatusTarget = async (): Promise<void> => {
-    const selected = selectedImprovement.value;
-    if (
-      disposed ||
-      !canRead.value ||
-      !isStatusEditing.value ||
-      !statusNeedsRefresh.value ||
-      isStatusBusy.value ||
-      !selected
-    )
-      return;
-    const isCurrent = beginStatusRequest(selected);
-    isRefreshingStatus.value = true;
-    try {
-      const loaded = await getImprovements(
-        selected.projectId,
-        undefined,
-        selected.improvementKey,
-        undefined,
-        1
-      );
-      if (!isCurrent()) return;
-      const current = loaded.improvements.find(
-        (improvement) =>
-          improvement.improvementId === selected.improvementId &&
-          improvement.projectId === selected.projectId &&
-          improvement.improvementKey === selected.improvementKey
-      );
-      if (!current) {
-        clearList();
-        errorMessages.value = ["更新対象の改善課題が見つかりません。再検索してください。"];
-        return;
-      }
-      const allowed = new Set(page.value?.statusUpdatableImprovementIds ?? []);
-      allowed.delete(current.improvementId);
-      if (loaded.statusUpdatableImprovementIds?.includes(current.improvementId))
-        allowed.add(current.improvementId);
-      if (page.value)
-        page.value = {
-          ...page.value,
-          statusUpdatableImprovementIds: page.value.improvements
-            .filter((improvement) => allowed.has(improvement.improvementId))
-            .map((improvement) => improvement.improvementId),
-        };
-      selectedImprovement.value = current;
-      statusEditorKey.value += 1;
-      statusCommand = null;
-      statusNeedsRefresh.value = false;
-      statusErrorMessages.value = canUpdateSelectedStatus.value
-        ? []
-        : ["現在の権限またはProject状態では更新できません。"];
-      refreshListOnDetailClose = true;
-    } catch (error: unknown) {
-      if (!isCurrent() || (await handleStatusAccessFailure(error))) return;
-      if (!isCurrent()) return;
-      statusErrorMessages.value = ["最新状態を取得できませんでした。入力内容を保持しています。"];
-    } finally {
-      if (isCurrent()) isRefreshingStatus.value = false;
-    }
+    statusEditor.needsRefresh.value = false;
+    productEditor.needsRefresh.value = false;
+    return current;
   };
   /** 選択中の改善課題だけを、元Project/キー付きのTask下書きへ引き継ぐ。 */
   const prepareTask = async (): Promise<void> => {
@@ -456,14 +402,20 @@ export const useImprovementPage = () => {
       disposed ||
       !canRead.value ||
       !selectedImprovement.value ||
-      isStatusEditing.value ||
-      isStatusBusy.value
+      statusEditor.isOpen.value ||
+      productEditor.isOpen.value ||
+      isEditorBusy.value
     )
       return;
-    await taskDraft.open(buildImprovementIssueTaskDraft(selectedImprovement.value));
+    await taskDraft.open(
+      buildImprovementIssueTaskDraft(
+        selectedImprovement.value,
+        page.value?.productKeysByImprovementId?.[selectedImprovement.value.improvementId]
+      )
+    );
   };
   watch(
-    [projectId, statusFilter],
+    [projectId, statusFilter, productFilter],
     () => {
       clearList();
       errorMessages.value = [];
@@ -474,8 +426,13 @@ export const useImprovementPage = () => {
   watch(
     statusPermission,
     () => {
-      clearStatusEditor();
-      if (page.value) page.value = { ...page.value, statusUpdatableImprovementIds: [] };
+      clearEditors();
+      if (page.value)
+        page.value = {
+          ...page.value,
+          statusUpdatableImprovementIds: [],
+          productUpdatableImprovementIds: [],
+        };
       if (canRead.value && projectId.value !== undefined) void loadPage(currentCursor.value);
     },
     { flush: "sync" }
@@ -501,6 +458,10 @@ export const useImprovementPage = () => {
     projectId,
     projectOptions,
     statusFilter,
+    productFilter,
+    canFilterProducts,
+    getProductLabel,
+    isEditorBusy,
     keyFilter,
     page,
     selectedImprovement,
@@ -520,20 +481,21 @@ export const useImprovementPage = () => {
     closeDetail,
     handleDetailVisibility,
     statusEditor: {
-      canOpen: canUpdateSelectedStatus,
-      isOpen: isStatusEditing,
-      isBusy: isStatusBusy,
-      isSaving: isSavingStatus,
-      key: statusEditorKey,
-      errorMessages: statusErrorMessages,
-      needsRefresh: statusNeedsRefresh,
-      previousDraft: statusPreviousDraft,
-      open: openStatusEditor,
-      cancel: cancelStatusEditing,
-      save: saveStatus,
-      refreshLatest: refreshStatusTarget,
-      clearPreviousDraft: () => {
-        statusPreviousDraft.value = null;
+      ...statusEditor,
+      open: () => {
+        if (!productEditor.isOpen.value && !productEditor.isBusy.value) {
+          statusEditor.needsRefresh.value ||= productEditor.needsRefresh.value;
+          statusEditor.open();
+        }
+      },
+    },
+    productEditor: {
+      ...productEditor,
+      open: () => {
+        if (!statusEditor.isOpen.value && !statusEditor.isBusy.value) {
+          productEditor.needsRefresh.value ||= statusEditor.needsRefresh.value;
+          productEditor.open();
+        }
       },
     },
     prepareTask,

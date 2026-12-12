@@ -27,6 +27,10 @@ export interface ImprovementPage {
   nextBeforeId: number | null;
   /** 現在の利用者が状態変更できる、このページ内のID。古いBackendでは空へ正規化する。 */
   statusUpdatableImprovementIds: number[];
+  /** 現在ページの製品分類。旧Backendの未記録では存在しない。 */
+  productKeysByImprovementId?: Record<number, string>;
+  /** 現在の製品変更可否。未対応Backendでは編集を許可しない。 */
+  productUpdatableImprovementIds?: number[];
 }
 
 /** 状態編集の入力値。通常Taskの状態・計画とは独立する。 */
@@ -36,7 +40,7 @@ export interface ImprovementStatusInput {
 }
 
 /** 開いている編集画面と対象versionに属する入力。別の編集画面へ持ち越さない。 */
-export interface ImprovementStatusSubmission extends ImprovementStatusInput {
+export interface ImprovementEditorIdentity {
   projectId: number;
   improvementId: number;
   version: number;
@@ -44,8 +48,40 @@ export interface ImprovementStatusSubmission extends ImprovementStatusInput {
   editorKey: number;
 }
 
+/** 現在の編集期間へ結び付けた対応状態の保存通知。 */
+export interface ImprovementStatusSubmission
+  extends ImprovementStatusInput, ImprovementEditorIdentity {}
+
 /** 同じcommandKeyと本文だけを再送できる、Backendの状態変更Request。 */
 export interface ImprovementStatusRequest extends ImprovementStatusInput {
   commandKey: string;
   version: number;
 }
+
+/** 改善の実装対象。UNASSIGNEDは明示的な未分類であり、未記録と区別する。 */
+export type ImprovementProductKey =
+  "UNASSIGNED" | "WORK_MANAGEMENT" | "OPTIMUS_MAIN" | "OPTIMUS_EDI";
+
+/** 対象製品だけを変更する入力。Taskや対応状態を含めない。 */
+export interface ImprovementProductInput {
+  productKey: ImprovementProductKey;
+}
+
+/** 現在versionと同じcommandを使う対象製品の変更Request。 */
+export interface ImprovementProductRequest extends ImprovementProductInput {
+  commandKey: string;
+  version: number;
+}
+
+/** 対象製品の受理時点の結果。現在の分類は一覧から再取得する。 */
+export interface ImprovementProductResponse {
+  improvementId: number;
+  projectId: number;
+  productKey: string;
+  version: number;
+  updatedAt: string;
+}
+
+/** 現在の編集期間へ結び付けた対象製品の保存通知。 */
+export interface ImprovementProductSubmission
+  extends ImprovementProductInput, ImprovementEditorIdentity {}

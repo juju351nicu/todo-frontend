@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
+import ImprovementProductForm from "@/features/improvement/components/ImprovementProductForm.vue";
 import ImprovementStatusForm from "@/features/improvement/components/ImprovementStatusForm.vue";
 import {
   getImprovementKindLabel,
+  IMPROVEMENT_PRODUCT_OPTIONS,
   getImprovementStatusLabel,
   IMPROVEMENT_KEY_MAX_LENGTH,
 } from "@/features/improvement/utils/improvement";
@@ -15,6 +17,11 @@ const {
   projectId,
   projectOptions,
   statusFilter,
+  productFilter,
+  canFilterProducts,
+  productEditor,
+  isEditorBusy,
+  getProductLabel,
   keyFilter,
   page,
   selectedImprovement,
@@ -36,6 +43,7 @@ const {
   handleDetailVisibility,
   prepareTask,
 } = useImprovementPage();
+const productFilters = [{ value: "ALL", label: "すべて" }, ...IMPROVEMENT_PRODUCT_OPTIONS];
 const statuses = [
   { value: "ALL", label: "すべて" },
   { value: "OPEN", label: getImprovementStatusLabel("OPEN") },
@@ -73,7 +81,7 @@ const statuses = [
         noticeMessage
       }}</StatusAlert>
       <UCard class="mb-4">
-        <form class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end" @submit.prevent="search">
+        <form class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 items-end" @submit.prevent="search">
           <UFormField label="参照するProject"
             ><USelect
               v-model="projectId"
@@ -85,6 +93,19 @@ const statuses = [
           /></UFormField>
           <UFormField label="対応状態"
             ><USelect v-model="statusFilter" :items="statuses" class="w-full"
+          /></UFormField>
+          <UFormField
+            label="対象製品"
+            :description="
+              page && !canFilterProducts
+                ? 'この接続先では対象製品の分類を利用できません。'
+                : undefined
+            "
+            ><USelect
+              v-model="productFilter"
+              :items="productFilters"
+              :disabled="!canFilterProducts || isLoading"
+              class="w-full"
           /></UFormField>
           <UFormField label="課題キー（完全一致）"
             ><UInput
@@ -122,6 +143,9 @@ const statuses = [
                     getImprovementStatusLabel(improvement.statusCode)
                   }}</UBadge>
                 </div>
+                <p class="mb-2 text-sm">
+                  対象製品: {{ getProductLabel(improvement.improvementId) }}
+                </p>
                 <h2 class="font-semibold">{{ improvement.title }}</h2>
                 <p class="mt-1 text-sm text-muted">
                   {{ improvement.improvementKey }} / #{{ improvement.improvementId }}
@@ -153,8 +177,8 @@ const statuses = [
     </template>
     <UModal
       :open="selectedImprovement !== null"
-      :dismissible="!statusEditor.isBusy.value"
-      :close="statusEditor.isBusy.value ? false : undefined"
+      :dismissible="!isEditorBusy"
+      :close="isEditorBusy ? false : undefined"
       title="改善課題の詳細"
       description="保存された現象・根拠・対応結果を確認できます。"
       @update:open="handleDetailVisibility"
@@ -170,6 +194,7 @@ const statuses = [
             {{ getImprovementKindLabel(selectedImprovement.kind) }} /
             {{ getImprovementStatusLabel(selectedImprovement.statusCode) }}
           </p>
+          <p>対象製品: {{ getProductLabel(selectedImprovement.improvementId) }}</p>
           <dl class="space-y-4">
             <div>
               <dt class="font-semibold">現象・期待する動作</dt>
@@ -205,9 +230,25 @@ const statuses = [
             @refresh="statusEditor.refreshLatest"
             @restore="statusEditor.clearPreviousDraft"
           />
+          <ImprovementProductForm
+            v-if="productEditor.isOpen.value"
+            :key="productEditor.key.value"
+            :improvement="selectedImprovement"
+            :product-key="page?.productKeysByImprovementId?.[selectedImprovement.improvementId]"
+            :editor-key="productEditor.key.value"
+            :can-write="productEditor.canOpen.value"
+            :is-busy="productEditor.isBusy.value"
+            :needs-refresh="productEditor.needsRefresh.value"
+            :error-messages="productEditor.errorMessages.value"
+            :previous-draft="productEditor.previousDraft.value"
+            @save="productEditor.save"
+            @cancel="productEditor.cancel"
+            @refresh="productEditor.refreshLatest"
+            @restore="productEditor.clearPreviousDraft"
+          />
         </div>
       </template>
-      <template v-if="!statusEditor.isOpen.value" #footer
+      <template v-if="!statusEditor.isOpen.value && !productEditor.isOpen.value" #footer
         ><div class="flex w-full flex-wrap justify-end gap-3">
           <UButton color="neutral" variant="outline" @click="closeDetail">閉じる</UButton
           ><UButton
@@ -216,6 +257,12 @@ const statuses = [
             variant="outline"
             @click="statusEditor.open"
             >対応状況を変更</UButton
+          ><UButton
+            v-if="productEditor.canOpen.value"
+            color="neutral"
+            variant="outline"
+            @click="productEditor.open"
+            >対象製品を変更</UButton
           ><UButton v-if="taskDraft.canPrepare.value" @click="prepareTask"
             >改善Taskの下書きを作る</UButton
           >

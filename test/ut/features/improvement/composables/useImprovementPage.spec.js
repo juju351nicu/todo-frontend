@@ -123,7 +123,8 @@ describe("保存した改善課題の閲覧・Task下書き", () => {
       undefined,
       undefined,
       undefined,
-      20
+      20,
+      undefined
     );
     expect(state.page.value).toEqual(firstPage);
     expect(state.canNext.value).toBe(true);
@@ -140,7 +141,8 @@ describe("保存した改善課題の閲覧・Task下書き", () => {
       "IN_PROGRESS",
       "WMQ-20261212-009",
       undefined,
-      20
+      20,
+      undefined
     );
     expect(state.canPrevious.value).toBe(false);
   });
@@ -156,11 +158,25 @@ describe("保存した改善課題の閲覧・Task下書き", () => {
     const state = await ready();
     mocks.getImprovements.mockResolvedValueOnce({ improvements: [], nextBeforeId: null });
     await state.nextPage();
-    expect(mocks.getImprovements).toHaveBeenLastCalledWith(1, undefined, undefined, 10, 20);
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      10,
+      20,
+      undefined
+    );
     expect(state.canPrevious.value).toBe(true);
     expect(state.canNext.value).toBe(false);
     await state.previousPage();
-    expect(mocks.getImprovements).toHaveBeenLastCalledWith(1, undefined, undefined, undefined, 20);
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      undefined,
+      20,
+      undefined
+    );
     expect(state.canPrevious.value).toBe(false);
   });
   it("次ページの失敗は現在ページとcursorを変更せず、連打もまとめる", async () => {

@@ -20,7 +20,8 @@ const ISSUE = {
 const mockApplication = async (
   page: Page,
   permissions = ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
-  initialStatusUpdatableIds: number[] = []
+  initialStatusUpdatableIds: number[] = [],
+  initialProductKey?: string
 ) => {
   const created: Record<string, unknown>[] = [];
   const queries: URL[] = [];
@@ -33,6 +34,14 @@ const mockApplication = async (
   let loseStatusReply = false;
   let rejectStatus: number | null = null;
   let isSessionValid = true;
+  let currentProductKey = initialProductKey;
+  const productRequests: Record<string, unknown>[] = [];
+  const productReceipts = new Map<
+    string,
+    { fingerprint: string; accepted: Record<string, unknown> }
+  >();
+  let loseProductReply = false;
+  let rejectProduct: number | null = null;
 
   const project = {
     projectId: 3,
@@ -127,6 +136,68 @@ const mockApplication = async (
         ],
       };
     else if (
+      /\/projects\/(1|3)\/improvements\/10\/product$/.test(url.pathname) &&
+      request.method() === "POST"
+    ) {
+      const payload = request.postDataJSON() as {
+        commandKey: string;
+        version: number;
+        productKey: string;
+      };
+      productRequests.push({ ...payload });
+      expect(request.headers()["x-xsrf-token"]).toBe("synthetic-improvement-test");
+      if (
+        !permissions.includes("TASK_UPDATE") ||
+        !initialStatusUpdatableIds.includes(10) ||
+        currentProductKey === undefined
+      ) {
+        await route.fulfill({ status: 403, headers, json: {} });
+        return;
+      }
+      if (rejectProduct !== null) {
+        const status = rejectProduct;
+        rejectProduct = null;
+        if (status === 401) isSessionValid = false;
+        await route.fulfill({
+          status,
+          headers,
+          json: { errorCode: "SYNTHETIC", message: "private backend detail" },
+        });
+        return;
+      }
+      const fingerprint = JSON.stringify(payload),
+        receipt = productReceipts.get(payload.commandKey);
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint) {
+          await route.fulfill({ status: 409, headers, json: {} });
+          return;
+        }
+        body = receipt.accepted;
+      } else {
+        if (payload.version !== currentIssue.version) {
+          await route.fulfill({ status: 409, headers, json: {} });
+          return;
+        }
+        if (currentProductKey !== payload.productKey) {
+          currentProductKey = payload.productKey;
+          currentIssue = { ...currentIssue, version: currentIssue.version + 1 };
+        }
+        const accepted = {
+          improvementId: 10,
+          projectId: Number(url.pathname.split("/")[4]),
+          productKey: currentProductKey,
+          version: currentIssue.version,
+          updatedAt: NOW,
+        };
+        productReceipts.set(payload.commandKey, { fingerprint, accepted });
+        body = accepted;
+      }
+      if (loseProductReply) {
+        loseProductReply = false;
+        await route.abort("failed");
+        return;
+      }
+    } else if (
       /\/projects\/(1|3)\/improvements\/10\/status$/.test(url.pathname) &&
       request.method() === "POST"
     ) {
@@ -185,8 +256,17 @@ const mockApplication = async (
       const selectedStatus = url.searchParams.get("statusCode");
       body =
         (selectedStatus !== null && selectedStatus !== currentIssue.statusCode) ||
+        (url.searchParams.has("productKey") &&
+          url.searchParams.get("productKey") !== currentProductKey) ||
         url.searchParams.get("improvementKey") === "MISSING"
-          ? { improvements: [], nextBeforeId: null, statusUpdatableImprovementIds: [] }
+          ? {
+              improvements: [],
+              nextBeforeId: null,
+              statusUpdatableImprovementIds: [],
+              ...(currentProductKey === undefined
+                ? {}
+                : { productKeysByImprovementId: {}, productUpdatableImprovementIds: [] }),
+            }
           : url.searchParams.has("beforeId")
             ? {
                 improvements: [
@@ -201,8 +281,19 @@ const mockApplication = async (
                 statusUpdatableImprovementIds: [],
               }
             : {
+                ...(currentProductKey === undefined
+                  ? {}
+                  : {
+                      productKeysByImprovementId: { 10: currentProductKey },
+                      productUpdatableImprovementIds: url.pathname.includes("/projects/4/")
+                        ? []
+                        : initialStatusUpdatableIds,
+                    }),
                 improvements: [{ ...currentIssue, projectId: Number(url.pathname.split("/")[4]) }],
-                nextBeforeId: url.searchParams.get("limit") === "1" ? null : 10,
+                nextBeforeId:
+                  currentProductKey === undefined && url.searchParams.get("limit") !== "1"
+                    ? 10
+                    : null,
                 statusUpdatableImprovementIds: url.pathname.includes("/projects/4/")
                   ? []
                   : initialStatusUpdatableIds,
@@ -246,6 +337,17 @@ const mockApplication = async (
     unexpected,
     errors,
     statusRequests,
+    productRequests,
+    setProduct: (productKey: string, version: number) => {
+      currentProductKey = productKey;
+      currentIssue = { ...currentIssue, version };
+    },
+    loseNextProductReply: () => {
+      loseProductReply = true;
+    },
+    rejectNextProduct: (status: number) => {
+      rejectProduct = status;
+    },
     setCurrentIssue: (updated: Partial<typeof ISSUE>) => {
       currentIssue = { ...currentIssue, ...updated };
     },
@@ -721,4 +823,280 @@ test("390pxでも対応状況の入力と取消へ到達できる", async ({ pag
   });
   await detail.getByRole("button", { name: "変更を取り消す", exact: true }).click();
   expect(fixture.statusRequests).toEqual([]);
+});
+
+/** 現在の詳細から製品だけの編集を開く。 */
+const openProductEditor = async (page: Page) => {
+  await page.goto("/improvements");
+  await openProject(page);
+  await page
+    .getByRole("button", { name: `改善課題 ${ISSUE.improvementKey} の詳細`, exact: true })
+    .click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await detail.getByRole("button", { name: "対象製品を変更", exact: true }).click();
+  return detail;
+};
+/** 実際の選択肢から製品を選ぶ。 */
+const selectProduct = async (page: Page, label: string) => {
+  await page.getByRole("combobox", { name: /^新しい対象製品\*?$/ }).click();
+  await page.getByRole("option", { name: label, exact: true }).click();
+};
+
+test("対象製品をkeyboardで設定し現在の分類で絞り込み・解除・再読込できる", async ({
+  page,
+}, info) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "UNASSIGNED"
+  );
+  const detail = await openProductEditor(page);
+  const select = detail.getByRole("combobox", { name: /^新しい対象製品\*?$/ });
+  await expect(select).toBeFocused();
+  await expect(select).toHaveAttribute("aria-required", "true");
+  await select.press("Enter");
+  await expect(page.getByRole("option", { name: "未分類", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("option", { name: "Work Management", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(select).toHaveText("Work Management");
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail).not.toBeVisible();
+  expect(fixture.productRequests).toHaveLength(1);
+  expect(fixture.productRequests[0]).toMatchObject({ productKey: "WORK_MANAGEMENT", version: 1 });
+  await expect(page.getByText("対象製品: Work Management", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "対象製品", exact: true }).click();
+  await page.getByRole("option", { name: "Optimus Main", exact: true }).click();
+  await expect(
+    page.getByText("条件に一致する改善課題はありません。", { exact: true })
+  ).toBeVisible();
+  expect(fixture.queries.at(-1)?.searchParams.get("productKey")).toBe("OPTIMUS_MAIN");
+  await page.getByRole("combobox", { name: "対象製品", exact: true }).click();
+  await page.getByRole("option", { name: "Work Management", exact: true }).click();
+  await page
+    .getByRole("button", { name: `改善課題 ${ISSUE.improvementKey} の詳細`, exact: true })
+    .click();
+  await detail.getByRole("button", { name: "対象製品を変更", exact: true }).click();
+  await selectProduct(page, "未分類");
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail).not.toBeVisible();
+  await page.getByRole("combobox", { name: "対象製品", exact: true }).click();
+  await page.getByRole("option", { name: "未分類", exact: true }).click();
+  await expect(page.getByText("対象製品: 未分類", { exact: true })).toBeVisible();
+  await page.reload();
+  await openProject(page);
+  await expect(page.getByText("対象製品: 未分類", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("improvement-products-desktop.png"),
+    fullPage: true,
+  });
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("製品保存応答を失った明示再試行で同じcommandを使い現在分類を優先する", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "UNASSIGNED"
+  );
+  const detail = await openProductEditor(page);
+  await selectProduct(page, "Optimus Main");
+  fixture.loseNextProductReply();
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(
+    detail.getByText("保存結果を確認できませんでした。", { exact: false })
+  ).toBeVisible();
+  fixture.setProduct("WORK_MANAGEMENT", 9);
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail).not.toBeVisible();
+  expect(fixture.productRequests).toHaveLength(2);
+  expect(fixture.productRequests[1]).toEqual(fixture.productRequests[0]);
+  await expect(page.getByText("対象製品: Work Management", { exact: true })).toBeVisible();
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("製品の競合後に最新分類を読み入力だけを復元して新versionへ保存する", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "UNASSIGNED"
+  );
+  const detail = await openProductEditor(page);
+  await selectProduct(page, "Optimus Main");
+  fixture.setProduct("OPTIMUS_EDI", 7);
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "対象製品を保存", exact: true })).toBeDisabled();
+  await detail.getByRole("button", { name: "最新状態を確認", exact: true }).click();
+  await expect(detail.getByRole("combobox", { name: /^新しい対象製品\*?$/ })).toHaveText(
+    "Optimus EDI"
+  );
+  await detail.getByRole("button", { name: "保存していた入力を復元", exact: true }).click();
+  await expect(detail.getByRole("combobox", { name: /^新しい対象製品\*?$/ })).toHaveText(
+    "Optimus Main"
+  );
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail).not.toBeVisible();
+  expect(fixture.productRequests[1]).toMatchObject({ version: 7, productKey: "OPTIMUS_MAIN" });
+  expect(fixture.productRequests[1].commandKey).not.toBe(fixture.productRequests[0].commandKey);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+for (const status of [401, 403, 404])
+  test(`製品保存の${status}では旧表示を破棄し401だけloginへ戻す`, async ({ page }) => {
+    const fixture = await mockApplication(
+      page,
+      ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+      [10],
+      "UNASSIGNED"
+    );
+    const detail = await openProductEditor(page);
+    fixture.rejectNextProduct(status);
+    await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+    await expect(detail).not.toBeVisible();
+    if (status === 401) await expect(page).toHaveURL(/\/$/);
+    else {
+      await expect(page).toHaveURL(/\/improvements/);
+      await expect(
+        page.getByText("この課題の更新権限または参照先を確認できません。再検索してください。", {
+          exact: true,
+        })
+      ).toBeVisible();
+    }
+    expect(fixture.errors).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  });
+
+test("390pxの製品選択と取消はTask・状態・製品を書き込まない", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "OPTIMUS_MAIN"
+  );
+  const detail = await openProductEditor(page);
+  await selectProduct(page, "Optimus EDI");
+  await detail
+    .getByRole("button", { name: "対象製品を保存", exact: true })
+    .scrollIntoViewIfNeeded();
+  await expect(
+    detail.getByRole("button", { name: "対象製品を保存", exact: true })
+  ).toBeInViewport();
+  await page.screenshot({
+    path: info.outputPath("improvement-products-mobile.png"),
+    fullPage: true,
+  });
+  await detail.getByRole("button", { name: "変更を取り消す", exact: true }).click();
+  await expect(detail.getByText("対象製品: Optimus Main", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "閉じる", exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("製品保存の応答待ちではEsc・外側click・二重送信を拒否する", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "UNASSIGNED"
+  );
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let received = false;
+  await page.route("**/api/v1/projects/1/improvements/10/product", async (route) => {
+    received = true;
+    await gate;
+    await route.fallback();
+  });
+  try {
+    const detail = await openProductEditor(page);
+    await selectProduct(page, "Optimus Main");
+    await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+    await expect.poll(() => received).toBe(true);
+    await expect(
+      detail.getByRole("button", { name: "対象製品を保存", exact: true })
+    ).toBeDisabled();
+    await expect(
+      detail.getByRole("button", { name: "変更を取り消す", exact: true })
+    ).toBeDisabled();
+    await expect(detail.getByRole("combobox", { name: /^新しい対象製品\*?$/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.mouse.click(5, 5);
+    await expect(detail).toBeVisible();
+    release();
+    await expect(detail).not.toBeVisible();
+    expect(fixture.productRequests).toHaveLength(1);
+    expect(fixture.statusRequests).toEqual([]);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.errors).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  } finally {
+    release();
+  }
+});
+
+for (const condition of ["legacy", "read-only"] as const)
+  test(`製品の${condition}条件では分類と編集可否を推測しない`, async ({ page }) => {
+    const fixture =
+      condition === "legacy"
+        ? await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10])
+        : await mockApplication(page, ["TASK_READ", "PROJECT_READ"], [], "OPTIMUS_MAIN");
+    await page.goto("/improvements");
+    await openProject(page);
+    if (condition === "legacy")
+      await expect(page.getByRole("combobox", { name: "対象製品", exact: true })).toBeDisabled();
+    else await expect(page.getByRole("combobox", { name: "対象製品", exact: true })).toBeEnabled();
+    await page
+      .getByRole("button", { name: `改善課題 ${ISSUE.improvementKey} の詳細`, exact: true })
+      .click();
+    const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+    await expect(detail.getByRole("button", { name: "対象製品を変更", exact: true })).toHaveCount(
+      0
+    );
+    await expect(
+      detail.getByText(`対象製品: ${condition === "legacy" ? "未記録" : "Optimus Main"}`, {
+        exact: true,
+      })
+    ).toBeVisible();
+    expect(fixture.productRequests).toEqual([]);
+    expect(fixture.errors).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  });
+
+test("改善Taskの下書きへ現在の対象製品を引き継ぎ取消では保存しない", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+    [],
+    "WORK_MANAGEMENT"
+  );
+  await page.goto("/improvements");
+  await openProject(page);
+  await page
+    .getByRole("button", { name: `改善課題 ${ISSUE.improvementKey} の詳細`, exact: true })
+    .click();
+  await page.getByRole("button", { name: "改善Taskの下書きを作る", exact: true }).click();
+  const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
+  await expect(draft.getByRole("textbox", { name: /^改善Taskの詳細\*?$/ })).toHaveValue(
+    /元のProject: #1\n対象製品: Work Management\n/
+  );
+  await draft.getByRole("button", { name: "キャンセル", exact: true }).click();
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
 });

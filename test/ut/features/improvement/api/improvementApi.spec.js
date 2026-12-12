@@ -3,6 +3,7 @@ import {
   getImprovements,
   ImprovementApiError,
   updateImprovementStatus,
+  updateImprovementProduct,
 } from "@/features/improvement/api/improvementApi";
 
 const mocks = vi.hoisted(() => ({ getRequest: vi.fn(), postRequest: vi.fn() }));
@@ -21,6 +22,8 @@ describe("改善課題の参照API", () => {
       improvements: [saved],
       nextBeforeId: 32,
       statusUpdatableImprovementIds: [],
+      productKeysByImprovementId: undefined,
+      productUpdatableImprovementIds: [],
     });
     expect(mocks.getRequest).toHaveBeenCalledExactlyOnceWith(
       "/api/v1/projects/7/improvements?limit=20&statusCode=OPEN&improvementKey=WMQ-20261212-009&beforeId=53"
@@ -32,6 +35,8 @@ describe("改善課題の参照API", () => {
       improvements: [],
       nextBeforeId: null,
       statusUpdatableImprovementIds: [],
+      productKeysByImprovementId: undefined,
+      productUpdatableImprovementIds: [],
     });
     expect(mocks.getRequest).toHaveBeenCalledExactlyOnceWith(
       "/api/v1/projects/1/improvements?limit=20"
@@ -107,4 +112,61 @@ describe("改善課題の状態変更APIと更新範囲", () => {
       ).rejects.toMatchObject({ status, errorResponse: null });
     }
   );
+});
+
+describe("改善課題の製品分類API", () => {
+  it.each([null, [], "invalid"])(
+    "不正な製品metadata%sを検索・更新対応と扱わない",
+    async (metadata) => {
+      mocks.getRequest.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            improvements: [{ improvementId: 32 }],
+            productKeysByImprovementId: metadata,
+            productUpdatableImprovementIds: [32],
+          })
+        )
+      );
+      const result = await getImprovements(1, undefined, undefined, undefined, 20);
+      expect(result.productKeysByImprovementId).toBeUndefined();
+      expect(result.productUpdatableImprovementIds).toEqual([]);
+    }
+  );
+  it("製品条件と現在ページ内metadataを保存し他ページや不正な更新IDを除く", async () => {
+    mocks.getRequest.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          improvements: [{ improvementId: 32 }],
+          productKeysByImprovementId: { 32: "OPTIMUS_MAIN", 99: "WORK_MANAGEMENT" },
+          productUpdatableImprovementIds: [32, 99, "32", -1, null, 1.5],
+        })
+      )
+    );
+    const result = await getImprovements(1, "OPEN", "WMQ-ONE", 53, 20, "OPTIMUS_MAIN");
+    expect(mocks.getRequest).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/projects/1/improvements?limit=20&statusCode=OPEN&improvementKey=WMQ-ONE&productKey=OPTIMUS_MAIN&beforeId=53"
+    );
+    expect(result.productKeysByImprovementId).toEqual({ 32: "OPTIMUS_MAIN" });
+    expect(result.productUpdatableImprovementIds).toEqual([32]);
+  });
+  it("分類解除も製品専用pathとcommand・versionを保ってPOSTする", async () => {
+    const request = {
+      commandKey: "11111111-1111-4111-8111-111111111111",
+      version: 3,
+      productKey: "UNASSIGNED",
+    };
+    const accepted = { improvementId: 10, projectId: 1, productKey: "UNASSIGNED", version: 4 };
+    mocks.postRequest.mockResolvedValue(new Response(JSON.stringify(accepted)));
+    expect(await updateImprovementProduct(1, 10, request)).toEqual(accepted);
+    expect(mocks.postRequest).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/projects/1/improvements/10/product",
+      request
+    );
+  });
+  it.each([400, 401, 403, 404, 409, 500])("製品変更の%sを型付きerrorに変換する", async (status) => {
+    mocks.postRequest.mockResolvedValue(new Response("private detail", { status }));
+    await expect(
+      updateImprovementProduct(1, 10, { commandKey: "key", version: 1, productKey: "OPTIMUS_MAIN" })
+    ).rejects.toMatchObject({ status, errorResponse: null });
+  });
 });

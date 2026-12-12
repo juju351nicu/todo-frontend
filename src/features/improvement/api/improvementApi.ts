@@ -3,6 +3,9 @@ import type {
   ImprovementPage,
   ImprovementStatus,
   ImprovementStatusRequest,
+  ImprovementProductKey,
+  ImprovementProductRequest,
+  ImprovementProductResponse,
 } from "@/features/improvement/types/improvement";
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
@@ -21,6 +24,7 @@ export class ImprovementApiError extends ApiError {
  * @param improvementKey 完全一致のキー。undefinedは条件なし
  * @param beforeId 次ページの排他的cursor。undefinedは先頭
  * @param limit 1～100件
+ * @param productKey 対象製品。UNASSIGNEDは未分類、undefinedはすべて
  * @throws ImprovementApiError 未認証・権限不足・参照不可・入力不正等のHTTP失敗
  */
 export const getImprovements = async (
@@ -28,11 +32,13 @@ export const getImprovements = async (
   status: ImprovementStatus | undefined,
   improvementKey: string | undefined,
   beforeId: number | undefined,
-  limit: number
+  limit: number,
+  productKey?: ImprovementProductKey
 ): Promise<ImprovementPage> => {
   const query = new URLSearchParams({ limit: String(limit) });
   if (status !== undefined) query.set("statusCode", status);
   if (improvementKey !== undefined) query.set("improvementKey", improvementKey);
+  if (productKey !== undefined) query.set("productKey", productKey);
   if (beforeId !== undefined) query.set("beforeId", String(beforeId));
   const response = await HttpClient.getRequest(
     `/api/v1/projects/${projectId}/improvements?${query}`
@@ -40,10 +46,32 @@ export const getImprovements = async (
   await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
   const payload = (await response.json()) as ImprovementPage;
   const improvements = payload.improvements ?? [];
+  const productMetadata = payload.productKeysByImprovementId;
+  const hasProductMetadata =
+    typeof productMetadata === "object" &&
+    productMetadata !== null &&
+    !Array.isArray(productMetadata);
   return {
     ...payload,
     improvements,
     nextBeforeId: payload.nextBeforeId ?? null,
+    productKeysByImprovementId: hasProductMetadata
+      ? Object.fromEntries(
+          improvements.flatMap((improvement) => {
+            const code = productMetadata[improvement.improvementId];
+            return typeof code === "string" ? [[improvement.improvementId, code]] : [];
+          })
+        )
+      : undefined,
+    productUpdatableImprovementIds:
+      hasProductMetadata && Array.isArray(payload.productUpdatableImprovementIds)
+        ? payload.productUpdatableImprovementIds.filter(
+            (identifier) =>
+              Number.isSafeInteger(identifier) &&
+              identifier > 0 &&
+              improvements.some((improvement) => improvement.improvementId === identifier)
+          )
+        : [],
     statusUpdatableImprovementIds: Array.isArray(payload.statusUpdatableImprovementIds)
       ? payload.statusUpdatableImprovementIds.filter(
           (identifier) =>
@@ -71,4 +99,21 @@ export const updateImprovementStatus = async (
   );
   await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
   return (await response.json()) as Improvement;
+};
+
+/**
+ * 報告者・管理者が対象製品だけを変更する。現在の分類は受理後の一覧再取得で確認する。
+ * @throws ImprovementApiError 認可・入力・version競合等のHTTP失敗
+ */
+export const updateImprovementProduct = async (
+  projectId: number,
+  improvementId: number,
+  request: ImprovementProductRequest
+): Promise<ImprovementProductResponse> => {
+  const response = await HttpClient.postRequest(
+    `/api/v1/projects/${projectId}/improvements/${improvementId}/product`,
+    request
+  );
+  await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
+  return (await response.json()) as ImprovementProductResponse;
 };
