@@ -1,5 +1,6 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type Project } from "@playwright/test";
 import { resolve } from "node:path";
+import { BROWSER_REGRESSION_FIXTURES } from "./test/e2e/support/databaseFixture";
 
 const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:8081";
 const boardAuthStatePath = resolve("playwright/.auth/board-browser.json");
@@ -15,6 +16,15 @@ const attendanceMonthEmployeeAuthStatePath = resolve(
 );
 const wbsAuthStatePath = resolve("playwright/.auth/wbs-browser.json");
 const billingAdminAuthStatePath = resolve("playwright/.auth/billing-admin-browser.json");
+
+/** DBを使うjourneyだけが専用の認証setupを依存に持ち、不要なfixtureを起動しない。 */
+const authenticationProjects: Project[] = BROWSER_REGRESSION_FIXTURES.map((fixture) => ({
+  name: `auth-setup-${fixture}`,
+  testMatch: /auth\.setup\.ts/,
+  grep: new RegExp(`@fixture-${fixture}(?![\\w-])`),
+  metadata: { databaseFixture: fixture },
+  use: { ...devices["Desktop Chrome"], trace: "off", screenshot: "off" },
+}));
 
 /**
  * Stage 10DのブラウザE2E設定。
@@ -70,15 +80,7 @@ export default defineConfig({
         screenshot: "only-on-failure",
       },
     },
-    {
-      name: "auth-setup",
-      testMatch: /auth\.setup\.ts/,
-      use: {
-        ...devices["Desktop Chrome"],
-        trace: "off",
-        screenshot: "off",
-      },
-    },
+    ...authenticationProjects,
     {
       name: "chromium-public-smoke",
       testMatch: /public-smoke\.spec\.ts/,
@@ -92,7 +94,7 @@ export default defineConfig({
     {
       name: "chromium-authenticated-smoke",
       testMatch: /authenticated-smoke\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-dashboard"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: dashboardAuthStatePath,
@@ -114,7 +116,7 @@ export default defineConfig({
     {
       name: "firefox-authenticated-smoke",
       testMatch: /authenticated-smoke\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-dashboard"],
       use: {
         ...devices["Desktop Firefox"],
         storageState: dashboardAuthStatePath,
@@ -136,7 +138,7 @@ export default defineConfig({
     {
       name: "webkit-authenticated-smoke",
       testMatch: /authenticated-smoke\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-dashboard"],
       use: {
         ...devices["Desktop Safari"],
         storageState: dashboardAuthStatePath,
@@ -148,7 +150,7 @@ export default defineConfig({
     {
       name: "chromium-my-tasks-journey",
       testMatch: /my-tasks-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-my-tasks"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: myTasksAuthStatePath,
@@ -160,7 +162,7 @@ export default defineConfig({
     {
       name: "chromium-board-journey",
       testMatch: /board-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-board"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: boardAuthStatePath,
@@ -172,7 +174,7 @@ export default defineConfig({
     {
       name: "chromium-project-template-journey",
       testMatch: /project-template-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-project-template"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: projectTemplateAuthStatePath,
@@ -184,7 +186,7 @@ export default defineConfig({
     {
       name: "chromium-task-recurrence-journey",
       testMatch: /task-recurrence-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-task-recurrence"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: taskRecurrenceAuthStatePath,
@@ -196,7 +198,7 @@ export default defineConfig({
     {
       name: "chromium-authorization-journey",
       testMatch: /authorization-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-authorization"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: authorizationAdminAuthStatePath,
@@ -208,7 +210,7 @@ export default defineConfig({
     {
       name: "chromium-wbs-journey",
       testMatch: /wbs-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-wbs-journey"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: wbsAuthStatePath,
@@ -220,7 +222,7 @@ export default defineConfig({
     {
       name: "chromium-attendance-month-journey",
       testMatch: /attendance-month-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-attendance-month"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: attendanceMonthEmployeeAuthStatePath,
@@ -232,7 +234,7 @@ export default defineConfig({
     {
       name: "chromium-billing-journey",
       testMatch: /billing-journey\.spec\.ts/,
-      dependencies: ["auth-setup"],
+      dependencies: ["auth-setup-billing"],
       use: {
         ...devices["Desktop Chrome"],
         storageState: billingAdminAuthStatePath,

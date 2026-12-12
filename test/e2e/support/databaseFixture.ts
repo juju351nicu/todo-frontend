@@ -4,16 +4,21 @@ import { resolve } from "node:path";
 
 import { BACKEND_PATH } from "./paths";
 
-export type BrowserRegressionFixture =
-  | "attendance-month"
-  | "authorization"
-  | "billing"
-  | "board"
-  | "dashboard"
-  | "my-tasks"
-  | "project-template"
-  | "task-recurrence"
-  | "wbs-journey";
+/** 実DB検証で準備・回収できる専用fixture。projectのmetadataとcleanupの許可範囲を共用する。 */
+export const BROWSER_REGRESSION_FIXTURES = [
+  "billing",
+  "dashboard",
+  "my-tasks",
+  "board",
+  "project-template",
+  "task-recurrence",
+  "authorization",
+  "attendance-month",
+  "wbs-journey",
+] as const;
+
+/** 専用SQLを実行できるfixtureの識別子。任意のpathを許可しない。 */
+export type BrowserRegressionFixture = (typeof BROWSER_REGRESSION_FIXTURES)[number];
 export type BrowserRegressionFixtureAction =
   | "prepare"
   | "cleanup"

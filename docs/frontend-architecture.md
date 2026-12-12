@@ -843,4 +843,6 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 対応状況の変更は、TASK_UPDATE・ACTIVE Projectと一覧の`statusUpdatableImprovementIds`が揃う場合に表示する。報告者や管理者を画面で推測せず、Backendが保存時にも再認可する。入力は`useDialogForm`で同期し、編集期間・対象・versionの古い保存を拒否する。保存中は二重送信と詳細の取消を防ぐ。同じ入力の明示再試行ではcommandKeyと本文を維持し、受理Responseを現在値とみなさず一覧を再取得する。409では入力を別に保持し、最新状態の確認と入力の復元を経て明示的に保存する。権限を失った場合は保存できない。401は共通Session破棄、403/404は旧表示を消す。課題の状態変更からTask・予定・担当・人実績を変更しない。
 
-改善課題のbrowserは`E2E_SKIP_DATABASE_FIXTURE=true npx playwright test --project=chromium-improvements --workers=1 --no-deps`で実行する。合成Session/APIによる画面・Task登録の契約検証であり、実DBの保存とは区別する。実DBの課題保存/参照/状態更新は既存のBackend/MySQL/MCPの契約を使う。操作候補の一覧metadata追加にDB schema変更は不要。
+改善課題のbrowserは`npx playwright test --project=chromium-improvements --workers=1 --no-deps`で実行する。合成Session/APIによる画面・Task登録の契約検証であり、実DBの保存とは区別する。実DBの課題保存/参照/状態更新は既存のBackend/MySQL/MCPの契約を使う。操作候補の一覧metadata追加にDB schema変更は不要。
+
+DB fixtureは各実DB journeyが依存する`auth-setup-<fixture>`だけが準備する。認証testのtagとprojectのmetadataを対応させ、改善課題・AI作業・公開画面のprojectはDB setupへ依存させない。global setupは認証fileとrun専用の非公開準備記録だけを初期化する。SQL実行前に対象を記録し、global teardownは部分失敗した対象を含め、今回準備を開始したfixtureだけを回収する。回収失敗でも残りとCookie fileを処理し、失敗対象の記録を残す。合成APIのprojectは除外環境変数なしでもDBを呼ばず、`E2E_SKIP_DATABASE_FIXTURE=true`によるSQL非実行の指定も引き続き使える。fixtureのSQLと通常Task・人実績の処理は変更しない。
