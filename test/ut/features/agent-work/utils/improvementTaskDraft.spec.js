@@ -30,3 +30,18 @@ describe("AI記録から改善Taskの入力を作る", () => {
     expect(draft.detail).not.toMatch(/[\uD800-\uDBFF]$/);
   });
 });
+
+it("構造化された検証範囲・実施条件・制限を改善Taskへ引き継ぐ", () => {
+  const draft = buildImprovementTaskDraft(session, {
+    ...record,
+    verificationContext: {
+      scopeCodes: ["COMPONENT_SCENE", "MOCK_API"],
+      conditions: "320px",
+      limitations: "実DBは未検証",
+    },
+  });
+  expect(draft.detail).toContain("部品・親子scene");
+  expect(draft.detail).toContain("合成API");
+  expect(draft.detail).toContain("320px");
+  expect(draft.detail).toContain("実DBは未検証");
+});

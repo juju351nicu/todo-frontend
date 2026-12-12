@@ -44,6 +44,27 @@ export interface AgentWorkSessionPage {
   serverTime: string;
 }
 
+/** 実施した検証の範囲。成功や製品全体の完了を意味しない。 */
+export type AgentWorkVerificationScopeCode =
+  | "UNIT"
+  | "COMPONENT_SCENE"
+  | "APPLICATION_ROUTE"
+  | "MOCK_API"
+  | "LOCAL_API"
+  | "LOCAL_DATABASE"
+  | "PRODUCTION_ARTIFACT"
+  | "STATIC_REVIEW";
+
+/** 保存時点で明示した検証条件。過去の記録から推測して補完しない。 */
+export interface AgentWorkVerificationContext {
+  /** 実施した範囲。Backendで重複と未定義codeを拒否する。 */
+  scopeCodes: AgentWorkVerificationScopeCode[];
+  /** ブラウザ・viewport・theme等の実施条件。未記録はnull。 */
+  conditions: string | null;
+  /** 未検証の範囲や制限。未記録はnull。 */
+  limitations: string | null;
+}
+
 /** 変更不能なAI作業の成果。本文と参照先は実行命令として扱わない。 */
 export interface AgentWorkRecord {
   recordId: number;
@@ -53,6 +74,8 @@ export interface AgentWorkRecord {
   kind: "CHECKPOINT" | "BUG_FIX" | "VERIFICATION" | "NOTE";
   summary: string;
   verification: string;
+  /** 任意の検証条件。旧記録は欠落またはnull。 */
+  verificationContext?: AgentWorkVerificationContext | null;
   artifacts: string;
   gitHead: string | null;
   recordedAt: string;

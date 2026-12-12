@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
 import type { AgentWorkSession } from "@/features/agent-work/types/agentWork";
 import { ROUTE_NAMES } from "@/app/router/routeNames";
 import { useAgentWorkReport } from "@/features/agent-work/composables/useAgentWorkReport";
@@ -163,6 +164,7 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
             </p>
             <h5 class="mt-3 font-semibold">検証・未実施事項</h5>
             <p class="whitespace-pre-wrap wrap-anywhere">{{ change.record.verification }}</p>
+            <AgentWorkVerificationDetails :context="change.record.verificationContext" />
             <h5 class="mt-3 font-semibold">根拠</h5>
             <p class="whitespace-pre-wrap wrap-anywhere">{{ change.record.artifacts }}</p>
             <p class="mt-3 text-sm text-muted wrap-anywhere">

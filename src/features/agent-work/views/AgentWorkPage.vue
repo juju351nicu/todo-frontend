@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
 import AgentWorkReportPanel from "@/features/agent-work/components/AgentWorkReportPanel.vue";
 import { useAgentWorkTaskDraft } from "@/features/agent-work/composables/useAgentWorkTaskDraft";
 import {
@@ -185,6 +186,7 @@ const statuses = [
             <p v-if="record.verification" class="whitespace-pre-wrap wrap-anywhere">
               {{ record.verification }}
             </p>
+            <AgentWorkVerificationDetails :context="record.verificationContext" />
             <h3 v-if="record.artifacts" class="mt-4 font-semibold">根拠・資料</h3>
             <p v-if="record.artifacts" class="whitespace-pre-wrap wrap-anywhere">
               {{ record.artifacts }}

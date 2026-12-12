@@ -1,3 +1,7 @@
+import {
+  buildAgentWorkVerificationContextDetails,
+  buildAgentWorkVerificationScopeLabels,
+} from "@/features/agent-work/utils/verificationContext";
 import type { AgentWorkRecord, AgentWorkSession } from "@/features/agent-work/types/agentWork";
 import {
   TASK_DETAIL_MAX_LENGTH,
@@ -22,7 +26,16 @@ export const buildImprovementTaskDraft = (
 ): ImprovementTaskDraft => {
   const titleText = `[改善] ${record.summary.trim().split(/\r?\n/)[0] || "AI作業で見つかった改善"}`;
   const source = `元のTask: #${session.taskId}（Project #${session.projectId}）\nAI作業の記録: #${record.recordId}\n`;
-  const body = `\n【気付いたこと】\n${record.summary}\n\n【検証・根拠】\n${record.verification || "未記入"}\n${record.artifacts || ""}\n\n【期待する動作・完了条件】\n`;
+  const contextLines = record.verificationContext
+    ? [
+        `検証範囲: ${buildAgentWorkVerificationScopeLabels(record.verificationContext).join("、")}`,
+        ...buildAgentWorkVerificationContextDetails(record.verificationContext).map(
+          (detail) => `${detail.label}: ${detail.text}`
+        ),
+      ]
+    : [];
+  const contextText = contextLines.length ? `\n\n【検証条件】\n${contextLines.join("\n")}` : "";
+  const body = `\n【気付いたこと】\n${record.summary}\n\n【検証・根拠】\n${record.verification || "未記入"}${contextText}\n${record.artifacts || ""}\n\n【期待する動作・完了条件】\n`;
   const title = shorten(titleText, TASK_TITLE_MAX_LENGTH);
   const detail = source + shorten(body, Math.max(0, TASK_DETAIL_MAX_LENGTH - source.length));
   return { title, detail, wasTruncated: title !== titleText || detail !== source + body };
