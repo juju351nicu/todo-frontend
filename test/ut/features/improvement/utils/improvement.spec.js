@@ -88,10 +88,15 @@ describe("対象製品の明示分類", () => {
     );
     expect(buildImprovementIssueTaskDraft(improvement).detail).not.toContain("対象製品:");
   });
-  it("既知の3製品・未分類と未記録を区別し、未知値を推測しない", () => {
+  it("既知の4製品・未分類と未記録を区別し、未知値を推測しない", () => {
     expect(getImprovementProductLabel("OPTIMUS_MAIN")).toBe("Optimus Main");
     expect(getImprovementProductLabel("OPTIMUS_EDI")).toBe("Optimus EDI");
     expect(getImprovementProductLabel("WORK_MANAGEMENT")).toBe("Work Management");
+    expect(isImprovementProductKey("WORK_TOOLS")).toBe(true);
+    expect(getImprovementProductLabel("WORK_TOOLS")).toBe("work-tools");
+    expect(buildImprovementIssueTaskDraft(improvement, "WORK_TOOLS").detail).toContain(
+      "対象製品: work-tools\n"
+    );
     expect(getImprovementProductLabel("UNASSIGNED")).toBe("未分類");
     expect(getImprovementProductLabel(undefined)).toBe("未記録");
     for (const unknown of ["UNKNOWN", "constructor", "toString", "__proto__"]) {

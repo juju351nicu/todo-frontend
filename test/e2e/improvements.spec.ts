@@ -842,6 +842,36 @@ const selectProduct = async (page: Page, label: string) => {
   await page.getByRole("option", { name: label, exact: true }).click();
 };
 
+test("work-toolsを分類して製品で絞り込み再読込しても保持する", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "UNASSIGNED"
+  );
+  const detail = await openProductEditor(page);
+  await selectProduct(page, "work-tools");
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail).not.toBeVisible();
+  expect(fixture.productRequests[0]).toMatchObject({ productKey: "WORK_TOOLS", version: 1 });
+  await expect(page.getByText("対象製品: work-tools", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "対象製品", exact: true }).click();
+  await page.getByRole("option", { name: "Work Management", exact: true }).click();
+  await expect(
+    page.getByText("条件に一致する改善課題はありません。", { exact: true })
+  ).toBeVisible();
+  await page.getByRole("combobox", { name: "対象製品", exact: true }).click();
+  await page.getByRole("option", { name: "work-tools", exact: true }).click();
+  await expect(page.getByText("対象製品: work-tools", { exact: true })).toBeVisible();
+  expect(fixture.queries.at(-1)?.searchParams.get("productKey")).toBe("WORK_TOOLS");
+  await page.reload();
+  await openProject(page);
+  await expect(page.getByText("対象製品: work-tools", { exact: true })).toBeVisible();
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
 test("対象製品をkeyboardで設定し現在の分類で絞り込み・解除・再読込できる", async ({
   page,
 }, info) => {

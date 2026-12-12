@@ -60,7 +60,7 @@ export interface ImprovementStatusRequest extends ImprovementStatusInput {
 
 /** 改善の実装対象。UNASSIGNEDは明示的な未分類であり、未記録と区別する。 */
 export type ImprovementProductKey =
-  "UNASSIGNED" | "WORK_MANAGEMENT" | "OPTIMUS_MAIN" | "OPTIMUS_EDI";
+  "UNASSIGNED" | "WORK_MANAGEMENT" | "WORK_TOOLS" | "OPTIMUS_MAIN" | "OPTIMUS_EDI";
 
 /** 対象製品だけを変更する入力。Taskや対応状態を含めない。 */
 export interface ImprovementProductInput {

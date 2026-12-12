@@ -25,6 +25,17 @@ const button = (wrapper, text) =>
   wrapper.findAll("button").find((candidate) => candidate.text().includes(text));
 afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()));
 describe("現在対象の製品form", () => {
+  it("work-toolsを選択肢に表示し現在versionと一緒に保存通知へ渡す", async () => {
+    const wrapper = mountForm();
+    const select = wrapper.getComponent({ name: "Select" });
+    expect(select.props("items")).toContainEqual({ value: "WORK_TOOLS", label: "work-tools" });
+    select.vm.$emit("update:modelValue", "WORK_TOOLS");
+    await wrapper.vm.$nextTick();
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.emitted("save")).toEqual([
+      [{ ...improvement, editorKey: 8, productKey: "WORK_TOOLS" }],
+    ]);
+  });
   it("選択した製品を現在の識別子・version・編集期間と一緒に通知する", async () => {
     const wrapper = mountForm();
     wrapper.getComponent({ name: "Select" }).vm.$emit("update:modelValue", "OPTIMUS_MAIN");

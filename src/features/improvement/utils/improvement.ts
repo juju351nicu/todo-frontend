@@ -46,6 +46,7 @@ export const getImprovementKindLabel = (code: string): string =>
 export const IMPROVEMENT_PRODUCT_OPTIONS = [
   { value: "UNASSIGNED", label: "未分類" },
   { value: "WORK_MANAGEMENT", label: "Work Management" },
+  { value: "WORK_TOOLS", label: "work-tools" },
   { value: "OPTIMUS_MAIN", label: "Optimus Main" },
   { value: "OPTIMUS_EDI", label: "Optimus EDI" },
 ] as const;
