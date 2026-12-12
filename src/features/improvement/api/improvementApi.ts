@@ -1,9 +1,14 @@
-import type { ImprovementPage, ImprovementStatus } from "@/features/improvement/types/improvement";
+import type {
+  Improvement,
+  ImprovementPage,
+  ImprovementStatus,
+  ImprovementStatusRequest,
+} from "@/features/improvement/types/improvement";
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
 import { ApiError, ensureApiSuccess } from "@/shared/utils/apiError";
 
-/** 改善課題参照のHTTPエラー。表示へBackendの生本文を渡さない。 */
+/** 改善課題APIのHTTPエラー。表示へBackendの生本文を渡さない。 */
 export class ImprovementApiError extends ApiError {
   constructor(status: number, response: ErrorResponse | null) {
     super("ImprovementApiError", "改善課題API", status, response);
@@ -34,9 +39,36 @@ export const getImprovements = async (
   );
   await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
   const payload = (await response.json()) as ImprovementPage;
+  const improvements = payload.improvements ?? [];
   return {
     ...payload,
-    improvements: payload.improvements ?? [],
+    improvements,
     nextBeforeId: payload.nextBeforeId ?? null,
+    statusUpdatableImprovementIds: Array.isArray(payload.statusUpdatableImprovementIds)
+      ? payload.statusUpdatableImprovementIds.filter(
+          (identifier) =>
+            Number.isSafeInteger(identifier) &&
+            identifier > 0 &&
+            improvements.some((improvement) => improvement.improvementId === identifier)
+        )
+      : [],
   };
+};
+
+/**
+ * 報告者または管理者が、現在versionを指定して対応状態を変更する。
+ * @returns 受理時点のResponse。現在の状態は一覧から再取得する
+ * @throws ImprovementApiError 認可・入力・version競合等のHTTP失敗
+ */
+export const updateImprovementStatus = async (
+  projectId: number,
+  improvementId: number,
+  request: ImprovementStatusRequest
+): Promise<Improvement> => {
+  const response = await HttpClient.postRequest(
+    `/api/v1/projects/${projectId}/improvements/${improvementId}/status`,
+    request
+  );
+  await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
+  return (await response.json()) as Improvement;
 };

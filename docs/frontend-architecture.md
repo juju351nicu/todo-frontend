@@ -841,4 +841,6 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 詳細の「改善Taskの下書きを作る」は`features/task/composables/useTaskDraftPreparation`と`TaskDraftPreparationDialog`へ接続する。AI作業記録の既存導線も同じProject候補取得・入力確認・認証/要求世代・一回限りの下書き転送を共有する。出所別のutilityだけで本文を組み立て、改善課題は元Project・課題キー・IDを先頭に保持する。通常Taskの入力上限と省略案内、明示的な登録先選択、担当・日付を未入力から決める契約を保つ。画面のキャンセルや下書き転送ではTaskも改善課題も更新しない。課題の状態更新は既存MCP/HTTPを使い、画面から報告者/管理者の権限を推測しない。
 
-改善課題のbrowserは`E2E_SKIP_DATABASE_FIXTURE=true npx playwright test --project=chromium-improvements --workers=1 --no-deps`で実行する。合成Session/APIによる画面・Task登録の契約検証であり、実DBの保存とは区別する。実DBの課題保存/参照/状態更新は既存のBackend/MySQL/MCPの契約を使う。今回Backend・DB schemaは変更しない。
+対応状況の変更は、TASK_UPDATE・ACTIVE Projectと一覧の`statusUpdatableImprovementIds`が揃う場合に表示する。報告者や管理者を画面で推測せず、Backendが保存時にも再認可する。入力は`useDialogForm`で同期し、編集期間・対象・versionの古い保存を拒否する。保存中は二重送信と詳細の取消を防ぐ。同じ入力の明示再試行ではcommandKeyと本文を維持し、受理Responseを現在値とみなさず一覧を再取得する。409では入力を別に保持し、最新状態の確認と入力の復元を経て明示的に保存する。権限を失った場合は保存できない。401は共通Session破棄、403/404は旧表示を消す。課題の状態変更からTask・予定・担当・人実績を変更しない。
+
+改善課題のbrowserは`E2E_SKIP_DATABASE_FIXTURE=true npx playwright test --project=chromium-improvements --workers=1 --no-deps`で実行する。合成Session/APIによる画面・Task登録の契約検証であり、実DBの保存とは区別する。実DBの課題保存/参照/状態更新は既存のBackend/MySQL/MCPの契約を使う。操作候補の一覧metadata追加にDB schema変更は不要。

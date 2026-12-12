@@ -19,13 +19,21 @@ const ISSUE = {
 /** 合成Session/APIだけで画面と通常Taskフォームの契約を確認する。実DBへの書込は行わない。 */
 const mockApplication = async (
   page: Page,
-  permissions = ["TASK_READ", "PROJECT_READ", "TASK_CREATE"]
+  permissions = ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+  initialStatusUpdatableIds: number[] = []
 ) => {
   const created: Record<string, unknown>[] = [];
   const queries: URL[] = [];
   const unexpected: string[] = [];
   const errors: string[] = [];
   let savedTask: Record<string, unknown> | null = null;
+  let currentIssue = { ...ISSUE };
+  const statusRequests: Record<string, unknown>[] = [];
+  const statusReceipts = new Map<string, { fingerprint: string; accepted: typeof ISSUE }>();
+  let loseStatusReply = false;
+  let rejectStatus: number | null = null;
+  let isSessionValid = true;
+
   const project = {
     projectId: 3,
     projectKey: "WM",
@@ -81,6 +89,10 @@ const mockApplication = async (
       return;
     }
     let body: unknown;
+    if (url.pathname.endsWith("/session") && !isSessionValid) {
+      await route.fulfill({ status: 401, headers });
+      return;
+    }
     if (url.pathname.endsWith("/session"))
       body = {
         accountId: 1,
@@ -114,27 +126,86 @@ const mockApplication = async (
           { ...project, projectId: 4, projectKey: "OLD", name: "過去Project", status: "ARCHIVED" },
         ],
       };
-    else if (/\/projects\/(1|3|4)\/improvements$/.test(url.pathname)) {
+    else if (
+      /\/projects\/(1|3)\/improvements\/10\/status$/.test(url.pathname) &&
+      request.method() === "POST"
+    ) {
+      const payload = request.postDataJSON() as {
+        commandKey: string;
+        version: number;
+        statusCode: string;
+        resolution: string;
+      };
+      statusRequests.push({ ...payload });
+      expect(request.headers()["x-xsrf-token"]).toBe("synthetic-improvement-test");
+      if (!permissions.includes("TASK_UPDATE") || !initialStatusUpdatableIds.includes(10)) {
+        await route.fulfill({ status: 403, headers, json: {} });
+        return;
+      }
+      if (rejectStatus !== null) {
+        const status = rejectStatus;
+        rejectStatus = null;
+        if (status === 401) isSessionValid = false;
+        await route.fulfill({
+          status,
+          headers,
+          json: { errorCode: "SYNTHETIC", message: "private backend detail" },
+        });
+        return;
+      }
+      const fingerprint = JSON.stringify(payload),
+        receipt = statusReceipts.get(payload.commandKey);
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint) {
+          await route.fulfill({ status: 409, headers, json: {} });
+          return;
+        }
+        body = receipt.accepted;
+      } else {
+        if (payload.version !== currentIssue.version) {
+          await route.fulfill({ status: 409, headers, json: {} });
+          return;
+        }
+        currentIssue = {
+          ...currentIssue,
+          statusCode: payload.statusCode,
+          resolution: payload.resolution.trim(),
+          version: currentIssue.version + 1,
+        };
+        statusReceipts.set(payload.commandKey, { fingerprint, accepted: { ...currentIssue } });
+        body = currentIssue;
+      }
+      if (loseStatusReply) {
+        loseStatusReply = false;
+        await route.abort("failed");
+        return;
+      }
+    } else if (/\/projects\/(1|3|4)\/improvements$/.test(url.pathname)) {
       queries.push(url);
+      const selectedStatus = url.searchParams.get("statusCode");
       body =
-        url.searchParams.get("statusCode") === "RESOLVED" ||
+        (selectedStatus !== null && selectedStatus !== currentIssue.statusCode) ||
         url.searchParams.get("improvementKey") === "MISSING"
-          ? { improvements: [], nextBeforeId: null }
+          ? { improvements: [], nextBeforeId: null, statusUpdatableImprovementIds: [] }
           : url.searchParams.has("beforeId")
             ? {
                 improvements: [
                   {
-                    ...ISSUE,
+                    ...currentIssue,
                     improvementId: 8,
                     improvementKey: "WMQ-OLDER",
                     title: "以前の改善課題",
                   },
                 ],
                 nextBeforeId: null,
+                statusUpdatableImprovementIds: [],
               }
             : {
-                improvements: [{ ...ISSUE, projectId: Number(url.pathname.split("/")[4]) }],
-                nextBeforeId: 10,
+                improvements: [{ ...currentIssue, projectId: Number(url.pathname.split("/")[4]) }],
+                nextBeforeId: url.searchParams.get("limit") === "1" ? null : 10,
+                statusUpdatableImprovementIds: url.pathname.includes("/projects/4/")
+                  ? []
+                  : initialStatusUpdatableIds,
               };
     } else if (url.pathname === "/api/v1/projects/3") body = project;
     else if (url.pathname === "/api/v1/projects/3/board")
@@ -169,7 +240,22 @@ const mockApplication = async (
     }
     await route.fulfill({ json: body, headers });
   });
-  return { created, queries, unexpected, errors };
+  return {
+    created,
+    queries,
+    unexpected,
+    errors,
+    statusRequests,
+    setCurrentIssue: (updated: Partial<typeof ISSUE>) => {
+      currentIssue = { ...currentIssue, ...updated };
+    },
+    loseNextStatusReply: () => {
+      loseStatusReply = true;
+    },
+    rejectNextStatus: (status: number) => {
+      rejectStatus = status;
+    },
+  };
 };
 
 /** Project選択は実際の読み上げ名と選択肢で行い、内部classに依存しない。 */
@@ -401,4 +487,238 @@ test("参照できるProjectがない場合は空の選択肢だけで止めず�
   expect(fixture.queries).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
   expect(fixture.errors).toEqual([]);
+});
+
+test("改善課題の詳細から対応状況の変更を開始できる", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  await page.goto("/improvements");
+  await openProject(page);
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await expect(detail.getByRole("button", { name: "対応状況を変更", exact: true })).toBeVisible();
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+/** 対象の詳細と編集formを、実際の操作名で開く。 */
+const openStatusEditor = async (page: Page) => {
+  await page.goto("/improvements");
+  await openProject(page);
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await detail.getByRole("button", { name: "対応状況を変更", exact: true }).click();
+  return detail;
+};
+/** 最新の対象へ解決と確認結果を入力する。 */
+const enterResolution = async (detail: ReturnType<Page["getByRole"]>, text: string) => {
+  await detail.getByRole("combobox", { name: /^新しい対応状態\*?$/ }).click();
+  await detail.page().getByRole("option", { name: "解決済み", exact: true }).click();
+  await detail.getByRole("textbox", { name: /^対応結果・検証内容\*?$/ }).fill(text);
+};
+
+test("対応状況を保存するとCSRF付きPOST後の最新一覧を表示する", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openStatusEditor(page);
+  await enterResolution(detail, "実画面と回帰testを確認");
+  await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+  await expect(detail).toBeHidden();
+  await expect(page.getByText("対応状況の変更を受け付けました。", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "改善課題一覧" })).toContainText("解決済み");
+  expect(fixture.statusRequests).toHaveLength(1);
+  expect(fixture.statusRequests[0]).toMatchObject({
+    version: 1,
+    statusCode: "RESOLVED",
+    resolution: "実画面と回帰testを確認",
+  });
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("対応状況の取消と根拠なしの解決は更新しない", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openStatusEditor(page);
+  await enterResolution(detail, "　 ");
+  await expect(detail.getByRole("button", { name: "対応状況を保存", exact: true })).toBeDisabled();
+  await detail.getByRole("button", { name: "変更を取り消す", exact: true }).click();
+  await expect(detail.getByRole("button", { name: "対応状況を変更", exact: true })).toBeVisible();
+  await expect(detail.getByText(ISSUE.resolution, { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "閉じる", exact: true }).click();
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.queries).toHaveLength(1);
+  expect(fixture.created).toEqual([]);
+});
+
+test("保存応答待ちではEscと外側clickで編集を閉じず二重送信しない", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  let releaseResponse = (): void => {};
+  const responseGate = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  let received = false;
+  await page.route("**/api/v1/projects/1/improvements/10/status", async (route) => {
+    received = true;
+    await responseGate;
+    await route.fallback();
+  });
+  try {
+    const detail = await openStatusEditor(page);
+    await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+    await expect.poll(() => received).toBe(true);
+    await expect(
+      detail.getByRole("button", { name: "対応状況を保存", exact: true })
+    ).toBeDisabled();
+    await expect(
+      detail.getByRole("button", { name: "変更を取り消す", exact: true })
+    ).toBeDisabled();
+    await expect(detail.getByRole("combobox", { name: /^新しい対応状態\*?$/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.mouse.click(5, 5);
+    await expect(detail).toBeVisible();
+    releaseResponse();
+    await expect(detail).toBeHidden();
+    expect(fixture.statusRequests).toHaveLength(1);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  } finally {
+    releaseResponse();
+  }
+});
+
+test("編集を開くと対応状態へfocusしキーボードで入力と取消ができる", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openStatusEditor(page);
+  const status = detail.getByRole("combobox", { name: /^新しい対応状態\*?$/ });
+  await expect(status).toBeFocused();
+  await expect(status).toHaveAttribute("aria-required", "true");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option", { name: "解決済み", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "対応中", exact: true })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("option", { name: "解決済み", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(status).toHaveText("解決済み");
+  await expect(status).toBeFocused();
+  await page.keyboard.press("Tab");
+  const resolution = detail.getByRole("textbox", { name: /^対応結果・検証内容\*?$/ });
+  await expect(resolution).toBeFocused();
+  await expect(resolution).toHaveAttribute("required", "");
+  await resolution.fill("キーボードで確認した入力");
+  await page.keyboard.press("Tab");
+  await expect(detail.getByRole("button", { name: "変更を取り消す", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(detail.getByRole("button", { name: "対応状況を変更", exact: true })).toBeVisible();
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+});
+
+test("保存応答を失っても同じcommandで再送し受理履歴より新しい状態を表示する", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openStatusEditor(page);
+  await enterResolution(detail, "保存する検証結果");
+  fixture.loseNextStatusReply();
+  await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+  await expect(detail.getByText(/保存結果を確認できませんでした/)).toBeVisible();
+  fixture.setCurrentIssue({
+    version: 5,
+    statusCode: "IN_PROGRESS",
+    resolution: "後から更新した現在値",
+  });
+  await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+  await expect(detail).toBeHidden();
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  await expect(detail.getByText("後から更新した現在値", { exact: true })).toBeVisible();
+  expect(fixture.statusRequests).toHaveLength(2);
+  expect(fixture.statusRequests[0]).toEqual(fixture.statusRequests[1]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("409では最新状態を確認し入力を復元して新versionへ明示保存する", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openStatusEditor(page);
+  await enterResolution(detail, "保持する自分の入力");
+  fixture.setCurrentIssue({ version: 2, resolution: "他の利用者の結果" });
+  await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+  await expect(detail.getByText(/ほかの操作で更新されています/)).toBeVisible();
+  await expect(detail.getByRole("button", { name: "対応状況を保存", exact: true })).toBeDisabled();
+  await detail.getByRole("button", { name: "最新状態を確認", exact: true }).click();
+  await expect(detail.getByRole("textbox", { name: /^対応結果・検証内容\*?$/ })).toHaveValue(
+    "他の利用者の結果"
+  );
+  await expect(detail.getByText("保持する自分の入力", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "保存していた入力を復元", exact: true }).click();
+  await expect(detail.getByRole("textbox", { name: /^対応結果・検証内容\*?$/ })).toHaveValue(
+    "保持する自分の入力"
+  );
+  await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+  await expect(detail).toBeHidden();
+  expect(fixture.statusRequests.map((request) => request.version)).toEqual([1, 2]);
+  expect(fixture.statusRequests[0].commandKey).not.toBe(fixture.statusRequests[1].commandKey);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+for (const status of [401, 403, 404]) {
+  test(`対応状況保存の${status}では旧表示を消し401だけloginへ戻す`, async ({ page }) => {
+    const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+    const detail = await openStatusEditor(page);
+    fixture.rejectNextStatus(status);
+    await detail.getByRole("button", { name: "対応状況を保存", exact: true }).click();
+    await expect(detail).toBeHidden();
+    if (status === 401) {
+      await expect(page).toHaveURL("http://localhost:8081/");
+      await expect(page.getByRole("heading", { name: "ログイン", exact: true })).toBeVisible();
+    } else {
+      await expect(page.getByText(/この課題の更新権限または参照先を確認できません/)).toBeVisible();
+      await expect(page.getByRole("list", { name: "改善課題一覧" })).toHaveCount(0);
+    }
+    expect(fixture.statusRequests).toHaveLength(1);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  });
+}
+
+for (const condition of ["permission", "server-range", "archived"] as const) {
+  test(`対応状況の更新範囲${condition}では編集操作を出さない`, async ({ page }) => {
+    const fixture = await mockApplication(
+      page,
+      condition === "permission"
+        ? ["TASK_READ", "PROJECT_READ"]
+        : ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+      condition === "server-range" ? [] : [10]
+    );
+    await page.goto("/improvements");
+    await openProject(
+      page,
+      condition === "archived" ? "過去Project (OLD) / アーカイブ" : "Optimus (OPT)"
+    );
+    await page
+      .getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true })
+      .click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "改善課題の詳細", exact: true })
+        .getByRole("button", { name: "対応状況を変更", exact: true })
+    ).toHaveCount(0);
+    expect(fixture.statusRequests).toEqual([]);
+    expect(fixture.created).toEqual([]);
+  });
+}
+
+test("390pxでも対応状況の入力と取消へ到達できる", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openStatusEditor(page);
+  await enterResolution(detail, "狭い画面で確認");
+  const save = detail.getByRole("button", { name: "対応状況を保存", exact: true });
+  await expect(save).toBeVisible();
+  const bounds = await detail.boundingBox();
+  expect(bounds!.width).toBeLessThanOrEqual(390);
+  await detail.screenshot({
+    path: info.outputPath("improvement-status-390.png"),
+    animations: "disabled",
+  });
+  await detail.getByRole("button", { name: "変更を取り消す", exact: true }).click();
+  expect(fixture.statusRequests).toEqual([]);
 });

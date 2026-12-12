@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
+import ImprovementStatusForm from "@/features/improvement/components/ImprovementStatusForm.vue";
 import {
   getImprovementKindLabel,
   getImprovementStatusLabel,
@@ -18,10 +19,12 @@ const {
   page,
   selectedImprovement,
   errorMessages,
+  noticeMessage,
   isProjectsLoading,
   hasLoadedProjects,
   isLoading,
   taskDraft,
+  statusEditor,
   canPrevious,
   canNext,
   loadProjects,
@@ -29,6 +32,8 @@ const {
   nextPage,
   previousPage,
   openDetail,
+  closeDetail,
+  handleDetailVisibility,
   prepareTask,
 } = useImprovementPage();
 const statuses = [
@@ -64,6 +69,9 @@ const statuses = [
       <StatusAlert v-if="errorMessages.length" type="error" class="mb-4"
         ><p v-for="message in errorMessages" :key="message">{{ message }}</p></StatusAlert
       >
+      <StatusAlert v-if="noticeMessage" type="success" class="mb-4">{{
+        noticeMessage
+      }}</StatusAlert>
       <UCard class="mb-4">
         <form class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end" @submit.prevent="search">
           <UFormField label="参照するProject"
@@ -145,13 +153,11 @@ const statuses = [
     </template>
     <UModal
       :open="selectedImprovement !== null"
+      :dismissible="!statusEditor.isBusy.value"
+      :close="statusEditor.isBusy.value ? false : undefined"
       title="改善課題の詳細"
       description="保存された現象・根拠・対応結果を確認できます。"
-      @update:open="
-        (open) => {
-          if (!open) selectedImprovement = null;
-        }
-      "
+      @update:open="handleDetailVisibility"
     >
       <template #body>
         <div v-if="selectedImprovement" class="space-y-4 break-words">
@@ -184,12 +190,32 @@ const statuses = [
             登録: {{ formatJstDateTime(selectedImprovement.createdAt) }} / 更新:
             {{ formatJstDateTime(selectedImprovement.updatedAt) }}
           </p>
+          <ImprovementStatusForm
+            v-if="statusEditor.isOpen.value"
+            :key="statusEditor.key.value"
+            :improvement="selectedImprovement"
+            :editor-key="statusEditor.key.value"
+            :can-write="statusEditor.canOpen.value"
+            :is-busy="statusEditor.isBusy.value"
+            :needs-refresh="statusEditor.needsRefresh.value"
+            :error-messages="statusEditor.errorMessages.value"
+            :previous-draft="statusEditor.previousDraft.value"
+            @save="statusEditor.save"
+            @cancel="statusEditor.cancel"
+            @refresh="statusEditor.refreshLatest"
+            @restore="statusEditor.clearPreviousDraft"
+          />
         </div>
       </template>
-      <template #footer
+      <template v-if="!statusEditor.isOpen.value" #footer
         ><div class="flex w-full flex-wrap justify-end gap-3">
-          <UButton color="neutral" variant="outline" @click="selectedImprovement = null"
-            >閉じる</UButton
+          <UButton color="neutral" variant="outline" @click="closeDetail">閉じる</UButton
+          ><UButton
+            v-if="statusEditor.canOpen.value"
+            color="neutral"
+            variant="outline"
+            @click="statusEditor.open"
+            >対応状況を変更</UButton
           ><UButton v-if="taskDraft.canPrepare.value" @click="prepareTask"
             >改善Taskの下書きを作る</UButton
           >

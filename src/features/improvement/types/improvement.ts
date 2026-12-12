@@ -25,4 +25,27 @@ export interface Improvement {
 export interface ImprovementPage {
   improvements: Improvement[];
   nextBeforeId: number | null;
+  /** 現在の利用者が状態変更できる、このページ内のID。古いBackendでは空へ正規化する。 */
+  statusUpdatableImprovementIds: number[];
+}
+
+/** 状態編集の入力値。通常Taskの状態・計画とは独立する。 */
+export interface ImprovementStatusInput {
+  statusCode: ImprovementStatus;
+  resolution: string;
+}
+
+/** 開いている編集画面と対象versionに属する入力。別の編集画面へ持ち越さない。 */
+export interface ImprovementStatusSubmission extends ImprovementStatusInput {
+  projectId: number;
+  improvementId: number;
+  version: number;
+  /** 同じ課題を開き直した場合も、古い保存通知を区別する。 */
+  editorKey: number;
+}
+
+/** 同じcommandKeyと本文だけを再送できる、Backendの状態変更Request。 */
+export interface ImprovementStatusRequest extends ImprovementStatusInput {
+  commandKey: string;
+  version: number;
 }
