@@ -1,3 +1,4 @@
+import { readProductCatalog } from "@/features/product/utils/product";
 import type {
   Improvement,
   ImprovementPage,
@@ -54,6 +55,7 @@ export const getImprovements = async (
   return {
     ...payload,
     improvements,
+    productCatalog: readProductCatalog(payload.productCatalog, projectId),
     nextBeforeId: payload.nextBeforeId ?? null,
     productKeysByImprovementId: hasProductMetadata
       ? Object.fromEntries(

@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import ProjectProductManager from "@/features/product/components/ProjectProductManager.vue";
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
 import ImprovementProductForm from "@/features/improvement/components/ImprovementProductForm.vue";
 import ImprovementStatusForm from "@/features/improvement/components/ImprovementStatusForm.vue";
 import {
   getImprovementKindLabel,
-  IMPROVEMENT_PRODUCT_OPTIONS,
   getImprovementStatusLabel,
   IMPROVEMENT_KEY_MAX_LENGTH,
 } from "@/features/improvement/utils/improvement";
@@ -19,6 +19,9 @@ const {
   statusFilter,
   productFilter,
   canFilterProducts,
+  productFilters,
+  productCatalog,
+  reloadProducts,
   productEditor,
   isEditorBusy,
   getProductLabel,
@@ -43,7 +46,6 @@ const {
   handleDetailVisibility,
   prepareTask,
 } = useImprovementPage();
-const productFilters = [{ value: "ALL", label: "すべて" }, ...IMPROVEMENT_PRODUCT_OPTIONS];
 const statuses = [
   { value: "ALL", label: "すべて" },
   { value: "OPEN", label: getImprovementStatusLabel("OPEN") },
@@ -119,6 +121,14 @@ const statuses = [
           >
         </form>
       </UCard>
+      <div v-if="projectId && productCatalog?.canManage" class="mb-4">
+        <ProjectProductManager
+          :key="projectId"
+          :project-id="projectId"
+          :can-open="productCatalog.canManage && !isEditorBusy"
+          @changed="reloadProducts"
+        />
+      </div>
       <p v-if="!projectId" class="py-6 text-muted" role="status">
         {{
           hasLoadedProjects && !projectOptions.length
@@ -235,6 +245,7 @@ const statuses = [
             :key="productEditor.key.value"
             :improvement="selectedImprovement"
             :product-key="page?.productKeysByImprovementId?.[selectedImprovement.improvementId]"
+            :products="productCatalog?.products ?? []"
             :editor-key="productEditor.key.value"
             :can-write="productEditor.canOpen.value"
             :is-busy="productEditor.isBusy.value"

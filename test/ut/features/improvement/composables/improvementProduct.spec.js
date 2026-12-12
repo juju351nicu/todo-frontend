@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { productCatalog } from "../../product/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { effectScope } from "vue";
 import { flushPromises } from "@vue/test-utils";
@@ -47,6 +48,7 @@ const page = (productKey = "UNASSIGNED", version = 1) => ({
   statusUpdatableImprovementIds: [10],
   productUpdatableImprovementIds: [10],
   productKeysByImprovementId: { 10: productKey },
+  productCatalog: productCatalog(),
 });
 const deferred = () => {
   let resolve, reject;
@@ -114,7 +116,7 @@ describe("改善課題の対象製品と現在の編集期間", () => {
     expect(state.canFilterProducts.value).toBe(false);
     state.productFilter.value = "OPTIMUS_MAIN";
     await flushPromises();
-    expect(state.productFilter.value).toBe("ALL");
+    expect(state.productFilter.value).toBe("__ALL_PRODUCTS__");
     expect(mocks.list).toHaveBeenLastCalledWith(1, undefined, undefined, undefined, 20, undefined);
     expect(state.getProductLabel(10)).toBe("未記録");
   });

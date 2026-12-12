@@ -42,6 +42,23 @@ const mockApplication = async (
   >();
   let loseProductReply = false;
   let rejectProduct: number | null = null;
+  const masterRequests: Record<string, unknown>[] = [];
+  let masterProducts = [
+    ["WORK_MANAGEMENT", "Work Management"],
+    ["WORK_TOOLS", "work-tools"],
+    ["OPTIMUS_MAIN", "Optimus Main"],
+    ["OPTIMUS_EDI", "Optimus EDI"],
+  ].map(([productKey, displayName]) => ({
+    productKey,
+    displayName,
+    active: true,
+    version: 0,
+    updatedAt: NOW,
+  }));
+  const masterCatalog = (projectId: number) => ({
+    products: masterProducts.map((product) => ({ ...product, projectId })),
+    canManage: permissions.includes("TASK_UPDATE") && projectId !== 4,
+  });
 
   const project = {
     projectId: 3,
@@ -90,7 +107,7 @@ const mockApplication = async (
     const headers = {
       "access-control-allow-origin": "http://localhost:8081",
       "access-control-allow-credentials": "true",
-      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
       "access-control-allow-headers": "content-type,x-xsrf-token",
     };
     if (request.method() === "OPTIONS") {
@@ -135,7 +152,45 @@ const mockApplication = async (
           { ...project, projectId: 4, projectKey: "OLD", name: "過去Project", status: "ARCHIVED" },
         ],
       };
-    else if (
+    else if (/\/projects\/(1|3)\/products(?:\/[A-Z0-9_-]+)?$/.test(url.pathname)) {
+      const identifier = Number(url.pathname.split("/")[4]);
+      if (request.method() === "GET") body = masterCatalog(identifier);
+      else {
+        const payload = request.postDataJSON() as Record<string, unknown>;
+        masterRequests.push({ method: request.method(), ...payload });
+        if (!permissions.includes("TASK_UPDATE")) {
+          await route.fulfill({ status: 403, headers, json: {} });
+          return;
+        }
+        const key =
+          request.method() === "POST"
+            ? String(payload.productKey)
+            : url.pathname.split("/").at(-1)!;
+        if (request.method() === "POST")
+          masterProducts.push({
+            productKey: key,
+            displayName: String(payload.displayName),
+            active: Boolean(payload.active),
+            version: 0,
+            updatedAt: NOW,
+          });
+        else
+          masterProducts = masterProducts.map((product) =>
+            product.productKey === key
+              ? {
+                  ...product,
+                  displayName: String(payload.displayName),
+                  active: Boolean(payload.active),
+                  version: product.version + 1,
+                }
+              : product
+          );
+        body = {
+          ...masterProducts.find((product) => product.productKey === key),
+          projectId: identifier,
+        };
+      }
+    } else if (
       /\/projects\/(1|3)\/improvements\/10\/product$/.test(url.pathname) &&
       request.method() === "POST"
     ) {
@@ -298,6 +353,10 @@ const mockApplication = async (
                   ? []
                   : initialStatusUpdatableIds,
               };
+      if (currentProductKey !== undefined)
+        (body as Record<string, unknown>).productCatalog = masterCatalog(
+          Number(url.pathname.split("/")[4])
+        );
     } else if (url.pathname === "/api/v1/projects/3") body = project;
     else if (url.pathname === "/api/v1/projects/3/board")
       body = {
@@ -338,6 +397,7 @@ const mockApplication = async (
     errors,
     statusRequests,
     productRequests,
+    masterRequests,
     setProduct: (productKey: string, version: number) => {
       currentProductKey = productKey;
       currentIssue = { ...currentIssue, version };
@@ -1129,4 +1189,57 @@ test("改善Taskの下書きへ現在の対象製品を引き継ぎ取消では�
   expect(fixture.created).toEqual([]);
   expect(fixture.errors).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
+});
+
+test("DBマスターの新製品を画面から登録・分類・名称変更・無効化して既存分類を保つ", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"],
+    [10],
+    "UNASSIGNED"
+  );
+  await page.goto("/improvements");
+  await openProject(page);
+  await page.getByRole("button", { name: "製品マスターを管理", exact: true }).click();
+  const manager = page.getByRole("dialog", { name: "製品マスターの管理", exact: true });
+  await manager.getByRole("textbox", { name: /^製品コード\*?$/ }).fill("NEW_PRODUCT");
+  await manager.getByRole("textbox", { name: /^製品の表示名\*?$/ }).fill("追加した製品");
+  await manager.getByRole("button", { name: "製品を保存", exact: true }).click();
+  await expect(
+    manager.getByText("追加した製品 / NEW_PRODUCT / 有効", { exact: true })
+  ).toBeVisible();
+  expect(await manager.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true
+  );
+  await manager.getByRole("button", { name: "製品管理を閉じる", exact: true }).click();
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await detail.getByRole("button", { name: "対象製品を変更", exact: true }).click();
+  await selectProduct(page, "追加した製品");
+  await detail.getByRole("button", { name: "対象製品を保存", exact: true }).click();
+  await expect(detail).toBeHidden();
+  await expect(page.getByText("対象製品: 追加した製品", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "製品マスターを管理", exact: true }).click();
+  await manager.getByRole("button", { name: "製品 NEW_PRODUCT を編集", exact: true }).click();
+  await manager.getByRole("textbox", { name: /^製品の表示名\*?$/ }).fill("変更後の製品");
+  await manager
+    .getByRole("checkbox", { name: "新しい課題の分類先として有効にする", exact: true })
+    .uncheck();
+  await manager.getByRole("button", { name: "製品を保存", exact: true }).click();
+  await expect(
+    manager.getByText("変更後の製品 / NEW_PRODUCT / 無効", { exact: true })
+  ).toBeVisible();
+  await manager.getByRole("button", { name: "製品管理を閉じる", exact: true }).click();
+  await expect(page.getByText("対象製品: 変更後の製品（無効）", { exact: true })).toBeVisible();
+  await page.reload();
+  await openProject(page);
+  await expect(page.getByText("対象製品: 変更後の製品（無効）", { exact: true })).toBeVisible();
+  expect(fixture.masterRequests).toHaveLength(2);
+  expect(fixture.productRequests.at(-1)?.productKey).toBe("NEW_PRODUCT");
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
 });

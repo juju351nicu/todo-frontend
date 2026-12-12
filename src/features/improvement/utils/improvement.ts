@@ -1,6 +1,5 @@
 import type {
   ImprovementStatus,
-  ImprovementProductKey,
   ImprovementStatusInput,
 } from "@/features/improvement/types/improvement";
 
@@ -42,22 +41,8 @@ export const getImprovementStatusLabel = (code: string): string =>
 export const getImprovementKindLabel = (code: string): string =>
   Object.hasOwn(KIND_LABELS, code) ? KIND_LABELS[code as keyof typeof KIND_LABELS] : "不明な分類";
 
-/** Backendと同じ対象製品コードと表示名。未知の値を件名から推測しない。 */
-export const IMPROVEMENT_PRODUCT_OPTIONS = [
-  { value: "UNASSIGNED", label: "未分類" },
-  { value: "WORK_MANAGEMENT", label: "Work Management" },
-  { value: "WORK_TOOLS", label: "work-tools" },
-  { value: "OPTIMUS_MAIN", label: "Optimus Main" },
-  { value: "OPTIMUS_EDI", label: "Optimus EDI" },
-] as const;
-
-/** 公開している対象製品コードだけを入力として認める。 */
-export const isImprovementProductKey = (code: unknown): code is ImprovementProductKey =>
-  typeof code === "string" && IMPROVEMENT_PRODUCT_OPTIONS.some((option) => option.value === code);
-
-/** 旧Backendの未記録と、現在の未分類・未知コードを区別して表示する。 */
-export const getImprovementProductLabel = (code: string | undefined): string =>
-  code === undefined
-    ? "未記録"
-    : (IMPROVEMENT_PRODUCT_OPTIONS.find((option) => option.value === code)?.label ??
-      "不明な対象製品");
+/** 製品コードの形式だけを検証する。登録/有効状態は現在のDBマスターで別に確認する。 */
+export {
+  isProductKey as isImprovementProductKey,
+  productLabel as getImprovementProductLabel,
+} from "@/features/product/utils/product";

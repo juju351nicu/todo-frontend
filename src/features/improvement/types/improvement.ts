@@ -1,3 +1,5 @@
+import type { ProductCatalog } from "@/features/product/types/product";
+
 /** 改善課題の対応状態。通常Taskの完了状態とは独立する。 */
 export type ImprovementStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED";
 
@@ -31,6 +33,8 @@ export interface ImprovementPage {
   productKeysByImprovementId?: Record<number, string>;
   /** 現在の製品変更可否。未対応Backendでは編集を許可しない。 */
   productUpdatableImprovementIds?: number[];
+  /** 現在のDB製品マスター。旧Backendでは未取得として扱う。 */
+  productCatalog?: ProductCatalog;
 }
 
 /** 状態編集の入力値。通常Taskの状態・計画とは独立する。 */
@@ -59,8 +63,7 @@ export interface ImprovementStatusRequest extends ImprovementStatusInput {
 }
 
 /** 改善の実装対象。UNASSIGNEDは明示的な未分類であり、未記録と区別する。 */
-export type ImprovementProductKey =
-  "UNASSIGNED" | "WORK_MANAGEMENT" | "WORK_TOOLS" | "OPTIMUS_MAIN" | "OPTIMUS_EDI";
+export type ImprovementProductKey = string;
 
 /** 対象製品だけを変更する入力。Taskや対応状態を含めない。 */
 export interface ImprovementProductInput {

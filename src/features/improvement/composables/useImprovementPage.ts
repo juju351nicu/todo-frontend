@@ -1,3 +1,8 @@
+import {
+  ALL_PRODUCTS_FILTER,
+  UNASSIGNED_PRODUCT,
+  canAssignProduct,
+} from "@/features/product/utils/product";
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import { useSessionExpiry } from "@/features/auth/composables/useSessionExpiry";
 import { useUserStore } from "@/features/auth/stores/user";
@@ -50,10 +55,21 @@ export const useImprovementPage = () => {
   const projectId = ref<number | undefined>();
   const statusFilter = ref<ImprovementStatus | "ALL">("ALL");
   const keyFilter = ref("");
-  const productFilter = ref<ImprovementProductKey | "ALL">("ALL");
+  const productFilter = ref<ImprovementProductKey>(ALL_PRODUCTS_FILTER);
   const page = ref<ImprovementPage | null>(null);
   const selectedImprovement = ref<Improvement | null>(null);
-  const canFilterProducts = computed(() => page.value?.productKeysByImprovementId !== undefined);
+  const productCatalog = computed(() => page.value?.productCatalog);
+  const canFilterProducts = computed(
+    () => page.value?.productKeysByImprovementId !== undefined && productCatalog.value !== undefined
+  );
+  const productFilters = computed(() => [
+    { value: ALL_PRODUCTS_FILTER, label: "すべて" },
+    { value: UNASSIGNED_PRODUCT, label: "未分類" },
+    ...(productCatalog.value?.products ?? []).map((product) => ({
+      value: product.productKey,
+      label: `${product.displayName}${product.active ? "" : "（無効）"}`,
+    })),
+  ]);
   const errorMessages = ref<string[]>([]);
   const isProjectsLoading = ref(false);
   const hasLoadedProjects = ref(false);
@@ -99,6 +115,7 @@ export const useImprovementPage = () => {
   );
   const canUpdateSelectedProduct = computed(
     () =>
+      canFilterProducts.value &&
       canUpdateSelected(page.value?.productUpdatableImprovementIds) &&
       isImprovementProductKey(
         selectedImprovement.value
@@ -145,7 +162,15 @@ export const useImprovementPage = () => {
       typeof input === "object" &&
       input !== null &&
       "productKey" in input &&
-      isImprovementProductKey(input.productKey)
+      isImprovementProductKey(input.productKey) &&
+      productCatalog.value !== undefined &&
+      canAssignProduct(
+        input.productKey,
+        productCatalog.value.products,
+        selectedImprovement.value
+          ? page.value?.productKeysByImprovementId?.[selectedImprovement.value.improvementId]
+          : undefined
+      )
         ? { productKey: input.productKey }
         : null,
     persist: (selected, request) =>
@@ -161,7 +186,10 @@ export const useImprovementPage = () => {
     productEditor.clear();
   };
   const getProductLabel = (identifier: number): string =>
-    getImprovementProductLabel(page.value?.productKeysByImprovementId?.[identifier]);
+    getImprovementProductLabel(
+      page.value?.productKeysByImprovementId?.[identifier],
+      productCatalog.value?.products
+    );
 
   /** 新しい表示対象では古い一覧・詳細・下書きとcursorを残さない。 */
   const clearList = (): void => {
@@ -252,11 +280,14 @@ export const useImprovementPage = () => {
         appliedKey || undefined,
         beforeId,
         PAGE_SIZE,
-        productFilter.value === "ALL" ? undefined : productFilter.value
+        productFilter.value === ALL_PRODUCTS_FILTER ? undefined : productFilter.value
       );
       if (!isCurrent()) return false;
-      if (productFilter.value !== "ALL" && loaded.productKeysByImprovementId === undefined) {
-        productFilter.value = "ALL";
+      if (
+        productFilter.value !== ALL_PRODUCTS_FILTER &&
+        (loaded.productKeysByImprovementId === undefined || loaded.productCatalog === undefined)
+      ) {
+        productFilter.value = ALL_PRODUCTS_FILTER;
         return false;
       }
       page.value = loaded;
@@ -390,6 +421,7 @@ export const useImprovementPage = () => {
           loaded.productUpdatableImprovementIds
         ),
         productKeysByImprovementId: productKeys,
+        productCatalog: loaded.productCatalog,
       };
     }
     statusEditor.needsRefresh.value = false;
@@ -410,7 +442,8 @@ export const useImprovementPage = () => {
     await taskDraft.open(
       buildImprovementIssueTaskDraft(
         selectedImprovement.value,
-        page.value?.productKeysByImprovementId?.[selectedImprovement.value.improvementId]
+        page.value?.productKeysByImprovementId?.[selectedImprovement.value.improvementId],
+        productCatalog.value?.products
       )
     );
   };
@@ -460,6 +493,9 @@ export const useImprovementPage = () => {
     statusFilter,
     productFilter,
     canFilterProducts,
+    productCatalog,
+    productFilters,
+    reloadProducts: () => loadPage(currentCursor.value),
     getProductLabel,
     isEditorBusy,
     keyFilter,

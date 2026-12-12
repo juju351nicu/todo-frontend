@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { productCatalog } from "../../product/fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import ImprovementProductForm from "@/features/improvement/components/ImprovementProductForm.vue";
 import { mountWithUi } from "../../../support/mountWithUi";
@@ -8,6 +9,7 @@ const mountForm = (overrides = {}) => {
   const wrapper = mountWithUi(ImprovementProductForm, {
     props: {
       improvement: { ...improvement },
+      products: productCatalog().products,
       productKey: "UNASSIGNED",
       editorKey: 8,
       canWrite: true,

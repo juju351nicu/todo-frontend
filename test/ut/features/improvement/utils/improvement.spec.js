@@ -1,3 +1,4 @@
+import { productCatalog } from "../../product/fixtures";
 import { describe, expect, it } from "vitest";
 import {
   getImprovementKindLabel,
@@ -80,28 +81,35 @@ describe("改善課題の表示とTask下書き", () => {
 
 describe("対象製品の明示分類", () => {
   it("改善Taskへ現在の対象製品を出所と一緒に引き継ぎ未記録から推測しない", () => {
-    expect(buildImprovementIssueTaskDraft(improvement, "OPTIMUS_MAIN").detail).toContain(
-      "対象製品: Optimus Main\n"
-    );
+    expect(
+      buildImprovementIssueTaskDraft(improvement, "OPTIMUS_MAIN", productCatalog().products).detail
+    ).toContain("対象製品: Optimus Main\n");
     expect(buildImprovementIssueTaskDraft(improvement, "UNASSIGNED").detail).toContain(
       "対象製品: 未分類\n"
     );
     expect(buildImprovementIssueTaskDraft(improvement).detail).not.toContain("対象製品:");
   });
   it("既知の4製品・未分類と未記録を区別し、未知値を推測しない", () => {
-    expect(getImprovementProductLabel("OPTIMUS_MAIN")).toBe("Optimus Main");
-    expect(getImprovementProductLabel("OPTIMUS_EDI")).toBe("Optimus EDI");
-    expect(getImprovementProductLabel("WORK_MANAGEMENT")).toBe("Work Management");
-    expect(isImprovementProductKey("WORK_TOOLS")).toBe(true);
-    expect(getImprovementProductLabel("WORK_TOOLS")).toBe("work-tools");
-    expect(buildImprovementIssueTaskDraft(improvement, "WORK_TOOLS").detail).toContain(
-      "対象製品: work-tools\n"
+    expect(getImprovementProductLabel("OPTIMUS_MAIN", productCatalog().products)).toBe(
+      "Optimus Main"
     );
+    expect(getImprovementProductLabel("OPTIMUS_EDI", productCatalog().products)).toBe(
+      "Optimus EDI"
+    );
+    expect(getImprovementProductLabel("WORK_MANAGEMENT", productCatalog().products)).toBe(
+      "Work Management"
+    );
+    expect(isImprovementProductKey("WORK_TOOLS")).toBe(true);
+    expect(getImprovementProductLabel("WORK_TOOLS", productCatalog().products)).toBe("work-tools");
+    expect(
+      buildImprovementIssueTaskDraft(improvement, "WORK_TOOLS", productCatalog().products).detail
+    ).toContain("対象製品: work-tools\n");
     expect(getImprovementProductLabel("UNASSIGNED")).toBe("未分類");
     expect(getImprovementProductLabel(undefined)).toBe("未記録");
-    for (const unknown of ["UNKNOWN", "constructor", "toString", "__proto__"]) {
+    expect(isImprovementProductKey("UNKNOWN")).toBe(true);
+    for (const unknown of ["constructor", "toString", "__proto__"]) {
       expect(isImprovementProductKey(unknown)).toBe(false);
-      expect(getImprovementProductLabel(unknown)).toBe("不明な対象製品");
+      expect(getImprovementProductLabel(unknown)).toBe(`製品コード: ${unknown}`);
     }
   });
 });

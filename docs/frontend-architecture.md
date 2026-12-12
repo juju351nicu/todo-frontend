@@ -849,6 +849,14 @@ DB fixtureは各実DB journeyが依存する`auth-setup-<fixture>`だけが準�
 
 ### 改善課題の対象製品
 
-一覧・詳細にWork Management／work-tools／Optimus Main／Optimus EDI／未分類を表示し、対象製品・状態・キー・cursorを検索条件として扱う。分類は現在の一覧metadataを使い、旧Backendの欠落は「未記録」として編集・製品filterを許可しない。接続先が製品条件に未対応になった場合は全製品へ戻し、条件が無視された結果を絞り込み済みとして表示しない。件名やProjectから製品を推測しない。Task下書きには記録された対象製品だけを元の出所に追加し、未記録の既存下書き本文は維持する。
+一覧・詳細の製品名と選択肢はProjectのDB製品マスターから取得し、対象製品・状態・キー・cursorを検索条件として扱う。分類は現在の一覧metadataを使い、旧Backendの欠落は「未記録」として編集・製品filterを許可しない。接続先が製品条件に未対応になった場合は全製品へ戻し、条件が無視された結果を絞り込み済みとして表示しない。件名やProjectから製品を推測しない。Task下書きには記録された対象製品だけを元の出所に追加し、未記録の既存下書き本文は維持する。
 
 `useImprovementEditor`は状態/製品編集で現在権限、対象/編集期間、再送command、二重保存、409後の最新確認と入力保持を共有する。両方の編集を同時に開かず、保存中は詳細のEsc・外側click・取消を防ぐ。競合後は課題versionと現在の分類・両操作の可否を再取得する。遅い再取得はmetadataを更新する前にも所有世代を検査する。入力復元は製品の選択だけを戻し、最新の識別子・versionを保持する。製品の保存にも共通CSRFと型付きAPI errorを使い、Task・対応状態を同時に変更しない。
+
+### Project製品マスター
+
+`features/product`が型・runtime検証・共通HTTP API・管理composable・Nuxt UI Dialogを所有する。`features/improvement`は一覧metadataの`productCatalog`を使い、固定の製品enumや表示名リストを持たない。コードはProject内で一意で変更不能、表示名・有効状態はデータとして変更する。ALL用UI値とUNASSIGNED用業務値を区別し、通常の製品コードALLも登録できる。
+
+管理者は改善課題の画面から登録・名称変更・無効化できる。無効製品は過去の表示と検索、現在の同じ割当を維持し、新規分類から除外する。catalog欠落・破損・Project不一致では編集を許可しない。保存後のGET失敗は部分成功を示し、保存Responseを最新一覧と扱わない。409では入力を保持し、最新versionを自動採用しない。Project/account/権限/破棄の世代を照合して古い応答を除外する。製品の管理と改善課題の編集は別version・別commandである。
+
+Backendの契約・V46移行は`todo-backend/docs/project-product-master-design.md`を正本とする。UIの合成API browser journeyと、実DB/MySQL/MCPでの保存確認は検証結果を分けて記録する。

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import type { ProjectProduct } from "@/features/product/types/product";
+import { canAssignProduct, UNASSIGNED_PRODUCT } from "@/features/product/utils/product";
 import type {
   Improvement,
   ImprovementProductInput,
   ImprovementProductSubmission,
 } from "@/features/improvement/types/improvement";
 import {
-  IMPROVEMENT_PRODUCT_OPTIONS,
   isImprovementProductKey,
   getImprovementProductLabel,
 } from "@/features/improvement/utils/improvement";
@@ -16,6 +17,8 @@ import { useDialogForm } from "@/shared/composables/useDialogForm";
 /** 課題・version・編集期間に属する製品入力。保存と現在権限の検査は親へ委ねる。 */
 const props = defineProps<{
   improvement: Improvement;
+  /** 現在のProjectのDB製品マスター。有効・無効を含む。 */
+  products: readonly ProjectProduct[];
   productKey: string | undefined;
   editorKey: number;
   canWrite: boolean;
@@ -24,7 +27,15 @@ const props = defineProps<{
   errorMessages: string[];
   previousDraft: ImprovementProductInput | null;
 }>();
-const productOptions = [...IMPROVEMENT_PRODUCT_OPTIONS];
+const productOptions = computed(() => [
+  { value: UNASSIGNED_PRODUCT, label: "未分類" },
+  ...props.products
+    .filter((product) => product.active || product.productKey === props.productKey)
+    .map((product) => ({
+      value: product.productKey,
+      label: `${product.displayName}${product.active ? "" : "（無効）"}`,
+    })),
+]);
 const emit = defineEmits<{
   save: [submission: ImprovementProductSubmission];
   cancel: [];
@@ -37,7 +48,7 @@ const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementPr
     improvementId: 0,
     version: 0,
     editorKey: 0,
-    productKey: "UNASSIGNED",
+    productKey: UNASSIGNED_PRODUCT,
   },
   syncSources: [
     () => props.editorKey,
@@ -57,7 +68,9 @@ const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementPr
       : undefined,
   isBusy: () => props.isBusy,
   canSubmit: (input) =>
-    props.canWrite && !props.needsRefresh && isImprovementProductKey(input.productKey),
+    props.canWrite &&
+    !props.needsRefresh &&
+    canAssignProduct(input.productKey, props.products, props.productKey),
   onSave: (input) => emit("save", input),
   onClose: () => emit("cancel"),
 });
@@ -87,7 +100,7 @@ const restorePreviousDraft = (): void => {
     <StatusAlert v-if="previousDraft && !needsRefresh" type="warning">
       <p>
         最新の対象製品を表示しています。保存しようとした選択:
-        {{ getImprovementProductLabel(previousDraft.productKey) }}
+        {{ getImprovementProductLabel(previousDraft.productKey, products) }}
       </p>
       <UButton
         type="button"
