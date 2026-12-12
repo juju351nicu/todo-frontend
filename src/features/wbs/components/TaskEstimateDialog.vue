@@ -382,7 +382,7 @@ const outcomeVarianceReasonValue = computed({
               </UFormField>
               <UButton
                 variant="outline"
-                icon="i-mdi-shield-search-outline"
+                icon="i-mdi-shield-search"
                 :loading="isLoadingAiConfirmation"
                 :disabled="isBusy"
                 @click="submitAiConfirmation"

@@ -49,6 +49,7 @@ src/
 - `src/shared/components`: `StatusAlert`、`AppAlert`、`AppSnackbar`、`AppDataTable`、`SearchField`、`FieldCounter`。
 - `src/shared/composables`: 複数機能で使う画面操作の共通処理（`useDialogForm`、`useSyncedDraft`、`AppDataTable`の並べ替え・ページ・選択状態を持つ`useDataTable`）。
 - Nuxt UIのcomponent APIを変更・追加するときは、公式MCP `https://ui.nuxt.com/mcp`を開発時のdocumentation serverとして利用できる。Codexでは`codex mcp add nuxt-ui --url https://ui.nuxt.com/mcp`で登録する。これはsource取得や製品実行に必要なdependencyではなく、Work Managementの業務dataへ接続するMCPでもない。
+- 静的な`i-mdi-*`名は`test/ut/architecture/bundledIcons.spec.js`で導入済みcollectionと照合する。存在しない名前を外部取得のfallbackへ残さず、見出し/操作アイコンをclient bundleへ含める。
 
 ## 各ディレクトリの責務
 

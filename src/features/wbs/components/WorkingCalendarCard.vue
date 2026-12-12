@@ -72,7 +72,7 @@ const findSelectedOverride = (day: WorkingCalendarDay) =>
   <UCard class="mx-auto mt-4 max-w-400" :ui="{ root: 'overflow-visible' }">
     <template #header>
       <div class="flex flex-wrap items-center gap-2">
-        <UIcon name="i-mdi-calendar-cog-outline" class="size-6" />
+        <UIcon name="i-mdi-calendar-edit-outline" class="size-6" />
         稼働日calendar
         <UBadge size="sm" variant="outline" class="ms-auto"
           >{{ calendar?.days.length ?? 0 }}日</UBadge

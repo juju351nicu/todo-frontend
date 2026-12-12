@@ -43,7 +43,7 @@ const page = reactive(useWbsPage());
 onBeforeMount(page.initialize);
 
 const VIEW_OPTIONS = [
-  { value: "table", label: "階層表", icon: "i-mdi-table-tree" },
+  { value: "table", label: "階層表", icon: "i-mdi-file-tree" },
   { value: "gantt", label: "Gantt", icon: "i-mdi-chart-gantt" },
 ] as const;
 </script>

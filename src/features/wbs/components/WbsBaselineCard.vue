@@ -49,7 +49,7 @@ const emit = defineEmits<{
   <UCard class="mx-auto mt-4 max-w-400">
     <template #header>
       <div class="flex flex-wrap items-center gap-2">
-        <UIcon name="i-mdi-camera-timer-outline" class="size-6" />
+        <UIcon name="i-mdi-camera-timer" class="size-6" />
         WBS baseline
         <UBadge size="sm" variant="outline" class="ms-auto"
           >{{ baselineList?.baselines.length ?? 0 }}件</UBadge
