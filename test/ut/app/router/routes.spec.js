@@ -5,6 +5,11 @@ import { routes } from "@/app/router/routes";
 const findRoute = (name) => routes.find((route) => route.name === name);
 
 describe("Vue routes", () => {
+  it("改善課題を認証とTASK_READで保護する", () => {
+    const route = findRoute("Improvements");
+    expect(route.path).toBe("/improvements");
+    expect(route.meta).toMatchObject({ requiresAuth: true, requiredAnyPermissions: ["TASK_READ"] });
+  });
   it("AI作業一覧をTASK_READで保護する", () => {
     const route = findRoute("AgentWork");
     expect(route.path).toBe("/agent-work");

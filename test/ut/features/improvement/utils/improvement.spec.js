@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import {
+  getImprovementKindLabel,
+  getImprovementStatusLabel,
+  isValidImprovementKeyFilter,
+} from "@/features/improvement/utils/improvement";
+import { buildImprovementIssueTaskDraft } from "@/features/improvement/utils/improvementTaskDraft";
+
+const improvement = {
+  improvementId: 10,
+  projectId: 3,
+  improvementKey: "WMQ-20261212-009",
+  kind: "FEATURE",
+  statusCode: "OPEN",
+  title: "改善課題を確認できない",
+  detail: "一覧が必要",
+  evidence: "MCPで保存済み",
+  resolution: "",
+};
+describe("改善課題の表示とTask下書き", () => {
+  it("状態と分類の意味を表示する", () => {
+    expect(["OPEN", "IN_PROGRESS", "RESOLVED"].map(getImprovementStatusLabel)).toEqual([
+      "未対応",
+      "対応中",
+      "解決済み",
+    ]);
+    expect(["BUG", "FEATURE", "PROCESS"].map(getImprovementKindLabel)).toEqual([
+      "不具合",
+      "機能要望",
+      "運用改善",
+    ]);
+  });
+  it.each(["constructor", "__proto__", "FUTURE", "toString"])(
+    "未知の%sを既知ラベルへ変換しない",
+    (code) => {
+      expect(getImprovementStatusLabel(code)).toBe("不明な対応状態");
+      expect(getImprovementKindLabel(code)).toBe("不明な分類");
+    }
+  );
+  it.each([
+    ["", true],
+    ["A", true],
+    ["A_1-9", true],
+    ["A".repeat(64), true],
+    ["A".repeat(65), false],
+    ["lower", false],
+    ["1ABC", false],
+    ["A/B", false],
+    ["A\nB", false],
+  ])("キー%sのBackend形式との一致は%s", (key, valid) => {
+    expect(isValidImprovementKeyFilter(key)).toBe(valid);
+  });
+  it("出所・根拠・対応結果を引き継ぎ、担当・期限等を作らない", () => {
+    const draft = buildImprovementIssueTaskDraft({
+      ...improvement,
+      resolution: "画面に導線を追加",
+    });
+    expect(draft).toMatchObject({ title: "[改善] 改善課題を確認できない", wasTruncated: false });
+    expect(draft.detail).toMatch(/^元の改善課題: WMQ-20261212-009（#10）\n元のProject: #3\n/);
+    for (const content of ["機能要望 / 未対応", "一覧が必要", "MCPで保存済み", "画面に導線を追加"])
+      expect(draft.detail).toContain(content);
+    expect(Object.keys(draft).sort()).toEqual(["detail", "title", "wasTruncated"]);
+  });
+  it("長文でも出所を保ち、45/1000文字を超えず孤立surrogateを残さない", () => {
+    const draft = buildImprovementIssueTaskDraft({
+      ...improvement,
+      title: "😀".repeat(120),
+      detail: "😀".repeat(4000),
+    });
+    expect(draft.wasTruncated).toBe(true);
+    expect(draft.title.length).toBeLessThanOrEqual(45);
+    expect(draft.detail.length).toBeLessThanOrEqual(1000);
+    expect(draft.detail).toContain("WMQ-20261212-009（#10）\n元のProject: #3");
+    expect(draft.title).not.toMatch(/[\uD800-\uDBFF]$/);
+    expect(draft.detail).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
+});

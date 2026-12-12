@@ -184,6 +184,7 @@ const mockApplication = async (
   } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
+  let sessionExpired = false;
   let savedTask: Record<string, unknown> | null = null;
   const project = {
     projectId: 3,
@@ -233,7 +234,11 @@ const mockApplication = async (
       return;
     }
     let body: unknown = {};
-    if (url.pathname.endsWith("/session"))
+    if (url.pathname.endsWith("/session")) {
+      if (sessionExpired) {
+        await route.fulfill({ status: 401, headers });
+        return;
+      }
       body = {
         accountId: 1,
         username: "ui-agent-test",
@@ -246,7 +251,7 @@ const mockApplication = async (
               ? ["TASK_READ", "TASK_CREATE", "PROJECT_READ"]
               : ["TASK_READ"],
       };
-    else if (url.pathname.endsWith("/time-tracking/current"))
+    } else if (url.pathname.endsWith("/time-tracking/current"))
       body = { serverTime: NOW, timer: null };
     else if (url.pathname.endsWith("/notifications"))
       body = {
@@ -259,6 +264,7 @@ const mockApplication = async (
       };
     else if (url.pathname === "/api/v1/agent-sessions") {
       if (options.unauthorized) {
+        sessionExpired = true;
         await route.fulfill({ status: 401, headers });
         return;
       }
@@ -420,7 +426,12 @@ test("スマートフォン幅でも長い作業pathで画面全体が横へは�
 
 test("参照中の401でログインへ戻り旧案件を残さない", async ({ page }) => {
   await mockApplication(page, { unauthorized: true });
+  const expiredSessionResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/session" && response.status() === 401
+  );
   await page.goto("/agent-work");
+  await expiredSessionResponse;
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Optimus移行" })).toHaveCount(0);
 });

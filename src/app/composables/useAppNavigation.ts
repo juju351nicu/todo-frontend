@@ -60,6 +60,9 @@ export const useAppNavigation = (): AppNavigation => {
         { icon: "i-mdi-magnify", label: "Task検索", to: "/tasks/search" },
         { icon: "i-mdi-robot-outline", label: "AI作業", to: "/agent-work" }
       );
+      if (userStore.hasPermission("PROJECT_READ")) {
+        links.push({ icon: "i-mdi-lightbulb-on-outline", label: "改善課題", to: "/improvements" });
+      }
     }
     if (userStore.hasPermission("PROJECT_READ")) {
       links.push(

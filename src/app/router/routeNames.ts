@@ -20,6 +20,7 @@ export const ROUTE_NAMES = {
   projectTemplates: "ProjectTemplates",
   myTasks: "MyTasks",
   agentWork: "AgentWork",
+  improvements: "Improvements",
   taskSearch: "TaskSearch",
   taskBoard: "TaskBoard",
   wbs: "Wbs",

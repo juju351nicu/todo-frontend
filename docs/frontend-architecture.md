@@ -832,3 +832,12 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 ### 検証条件の表示
 
 任意の`verificationContext`を記録の詳細と製品別レポートで共通の`AgentWorkVerificationDetails`へ渡す。`verificationContext` utilityは範囲の表示名と条件・制限の行を共用し、改善Taskの下書きにも同じ文字列を引き継ぐ。未記録を本文から分類せず、将来の未知codeは「不明な検証範囲」と表示する。本文をHTMLとして実行しない。下書きの既存文字上限・省略案内・元記録IDを維持する。情報表示は共通themeのneutral Badgeを使用し、検証成功の判定色は付けない。browserは合成APIの表示・下書き導線を確認し、実DBの保存・再送はBackend/MySQL/実MCPで別に検証する。
+
+
+## 保存された改善課題
+
+`features/improvement`と`/improvements`でMCP/HTTPによりDBへ登録した改善課題を参照する。TaskとProjectの参照permissionがある利用者へメニューとProject選択を表示し、archive済みProjectも参照候補に含める。最終認可はBackendの既存改善課題APIへ委ねる。状態と完全一致の課題キーで絞り込み、ID降順の排他的cursorで前後へ移動する。Project/利用者/権限/条件変更と画面終了で古い応答を失効させる。通信失敗は同じ検索の直前ページを保ち、401は共通Session破棄、403/404は表示を破棄する。本文・根拠・対応結果はtextとして表示し、参照先やHTMLを実行しない。
+
+詳細の「改善Taskの下書きを作る」は`features/task/composables/useTaskDraftPreparation`と`TaskDraftPreparationDialog`へ接続する。AI作業記録の既存導線も同じProject候補取得・入力確認・認証/要求世代・一回限りの下書き転送を共有する。出所別のutilityだけで本文を組み立て、改善課題は元Project・課題キー・IDを先頭に保持する。通常Taskの入力上限と省略案内、明示的な登録先選択、担当・日付を未入力から決める契約を保つ。画面のキャンセルや下書き転送ではTaskも改善課題も更新しない。課題の状態更新は既存MCP/HTTPを使い、画面から報告者/管理者の権限を推測しない。
+
+改善課題のbrowserは`E2E_SKIP_DATABASE_FIXTURE=true npx playwright test --project=chromium-improvements --workers=1 --no-deps`で実行する。合成Session/APIによる画面・Task登録の契約検証であり、実DBの保存とは区別する。実DBの課題保存/参照/状態更新は既存のBackend/MySQL/MCPの契約を使う。今回Backend・DB schemaは変更しない。

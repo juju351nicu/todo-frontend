@@ -14,6 +14,12 @@ import {
  */
 export const routes: RouteRecordRaw[] = [
   {
+    path: "/improvements",
+    name: ROUTE_NAMES.improvements,
+    component: () => import("@/features/improvement/views/ImprovementPage.vue"),
+    meta: { requiresAuth: true, requiredAnyPermissions: ["TASK_READ"] },
+  },
+  {
     path: "/agent-work",
     name: ROUTE_NAMES.agentWork,
     component: () => import("@/features/agent-work/views/AgentWorkPage.vue"),

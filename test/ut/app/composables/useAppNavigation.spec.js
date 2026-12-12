@@ -74,6 +74,7 @@ describe("useAppNavigation", () => {
       "My Tasks",
       "Task検索",
       "AI作業",
+      "改善課題",
       "Project Board",
       "Project Template",
       "勤怠月次確認",
