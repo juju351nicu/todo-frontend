@@ -827,3 +827,8 @@ AI作業のbrowser契約は`npm run test:e2e:agent-work`で実行する。合成
 AI作業の任意workProfileを対象製品・開始時の方針・分類別経過として表示する。未分類をProject名やpathから推測しない。製品別レポートはuseAgentWorkReportで独立して取得し、開始日（日本時間、最大31日）を入力して対象区間の全経過を表示する。方針は区間ごとの配分と並べ、根拠付き変更の内容と正式計測を確認する。作業記録数を改善件数・進捗率へ変換しない。
 
 期間・本人変更・権限喪失・破棄で古い応答を失効させ、初期表示・明示更新・画面復帰だけで取得する。省略flagと製品別変更記録数を使って、表示上限と未記録を区別する。区間の全記録は親の既存Dialog・pagingへ接続する。割合バーの読み上げ名はNuxt UI ProgressのgetValueLabelを使う。
+
+
+### 検証条件の表示
+
+任意の`verificationContext`を記録の詳細と製品別レポートで共通の`AgentWorkVerificationDetails`へ渡す。`verificationContext` utilityは範囲の表示名と条件・制限の行を共用し、改善Taskの下書きにも同じ文字列を引き継ぐ。未記録を本文から分類せず、将来の未知codeは「不明な検証範囲」と表示する。本文をHTMLとして実行しない。下書きの既存文字上限・省略案内・元記録IDを維持する。情報表示は共通themeのneutral Badgeを使用し、検証成功の判定色は付けない。browserは合成APIの表示・下書き導線を確認し、実DBの保存・再送はBackend/MySQL/実MCPで別に検証する。

@@ -69,6 +69,11 @@ const workReport = (dateFrom: string, dateTo: string) => {
       changeType: "FEATURE",
       changeSummary: "MCPから改善要望を保存できる",
       verification: "実MySQLで保存・再取得を確認",
+      verificationContext: {
+        scopeCodes: ["LOCAL_DATABASE", "UNIT"],
+        conditions: "JUnit / MySQL 8.4",
+        limitations: "実画面全体は未検証",
+      },
       artifacts: "https://example.invalid/never-fetch",
       gitHead: "a".repeat(40),
       recordedAt: NOW,
@@ -133,6 +138,7 @@ const workReport = (dateFrom: string, dateTo: string) => {
               changeSummary: "パスワード再発行の外枠を移行",
               verification: "対象ブラウザ検証",
               artifacts: "results/optimus.json",
+              verificationContext: null,
             },
           },
         ],
@@ -174,6 +180,7 @@ const mockApplication = async (
     creatable?: boolean;
     report?: boolean;
     truncated?: boolean;
+    recordVerificationContext?: boolean;
   } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
@@ -317,6 +324,15 @@ const mockApplication = async (
       body = {
         records: [
           {
+            ...(options.recordVerificationContext
+              ? {
+                  verificationContext: {
+                    scopeCodes: ["COMPONENT_SCENE", "MOCK_API"],
+                    conditions: "Chromium 390px / 合成応答",
+                    limitations: "実DBは未検証",
+                  },
+                }
+              : {}),
             recordId: 1,
             sessionId: FIRST,
             kind: "VERIFICATION",
@@ -575,4 +591,46 @@ test("表示上限で省略された製品の変更を記録なしと誤表示�
       { exact: true }
     )
   ).toBeVisible();
+});
+
+test("保存した検証条件と未記録を製品レポート・元記録で区別する", async ({ page }) => {
+  await mockApplication(page, { report: true });
+  await page.goto("/agent-work");
+  const change = page.getByRole("article").filter({ hasText: "MCPから改善要望を保存できる" });
+  await expect(change.getByText("ローカル実DB", { exact: true })).toBeVisible();
+  await expect(change.getByText("単体テスト", { exact: true })).toBeVisible();
+  await expect(change.getByText("JUnit / MySQL 8.4", { exact: true })).toBeVisible();
+  await expect(change.getByText("実画面全体は未検証", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Optimus移行の作業記録・検証を見る", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog").getByText("検証条件は未記録です。", { exact: true })
+  ).toBeVisible();
+});
+
+test("元記録の検証条件を改善Taskの下書きと入力へ保持する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockApplication(page, { creatable: true, recordVerificationContext: true });
+  await page.goto("/agent-work");
+  await page
+    .getByRole("button", { name: "Optimus移行の作業記録・検証を見る", exact: true })
+    .click();
+  const records = page.getByRole("dialog", { name: /作業記録/ });
+  await expect(records.getByText("部品・親子scene", { exact: true })).toBeVisible();
+  await expect(records.getByText("実DBは未検証", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "改善Taskの下書きを作る", exact: true }).click();
+  const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
+  const detail = draft.getByRole("textbox", { name: /^改善Taskの詳細\*?$/ });
+  await expect(detail).toHaveValue(/検証範囲: 部品・親子scene、合成API/);
+  await expect(detail).toHaveValue(/実施条件: Chromium 390px \/ 合成応答/);
+  await expect(detail).toHaveValue(/未検証事項・制限: 実DBは未検証/);
+  await draft.getByRole("combobox", { name: "登録先Project" }).click();
+  await page.getByRole("option", { name: "Work Management (WM)", exact: true }).click();
+  await draft.getByRole("button", { name: "Taskの入力へ", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Taskを追加", exact: true });
+  await expect(editor.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
+    /実DBは未検証/
+  );
+  expect(fixture.created).toHaveLength(0);
 });
