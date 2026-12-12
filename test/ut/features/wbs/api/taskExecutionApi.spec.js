@@ -5,6 +5,7 @@ import {
 } from "@/features/wbs/api/taskExecutionApi";
 import { WbsApiError } from "@/features/wbs/api/wbsApi";
 import HttpClient from "@/shared/api/httpClient";
+import { savedProgressScoreFixture } from "../../../../fixtures/progressScore";
 
 vi.mock("@/shared/api/httpClient", () => ({
   default: { getRequest: vi.fn(), postRequest: vi.fn() },
@@ -12,6 +13,23 @@ vi.mock("@/shared/api/httpClient", () => ({
 
 describe("設定別実績API", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("比較でも保存点だけを投影し正式進捗と旧履歴を保持して更新しない", async () => {
+    const score = savedProgressScoreFixture();
+    HttpClient.getRequest.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        measurements: [
+          { measurementId: 2, progressPercent: 69.99, scoreBreakdown: score },
+          { measurementId: 1, progressPercent: 50 },
+        ],
+      }),
+    });
+    const report = await getExecutionComparison(7, 2, "2026-11-01", "2026-11-23");
+    expect(report.measurements.map((row) => row.progressPercent)).toEqual([69.99, 50]);
+    expect(report.measurements.map((row) => row.scoreBreakdown)).toEqual([score, null]);
+    expect(HttpClient.postRequest).not.toHaveBeenCalled();
+    expect(HttpClient.getRequest).toHaveBeenCalledTimes(1);
+  });
   it("Taskと期間を限定して参照し、欠けた履歴は空配列へ揃える", async () => {
     HttpClient.getRequest.mockResolvedValue({ ok: true, json: async () => ({ taskId: 2 }) });
     await expect(getExecutionComparison(7, 2, "2026-11-01", "2026-11-23")).resolves.toEqual({

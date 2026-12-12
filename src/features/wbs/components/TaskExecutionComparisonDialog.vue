@@ -265,6 +265,7 @@ watch(
                     :measurement-id="measurement.measurementId"
                     :schema-id="measurement.schemaId"
                     :repositories="measurement.sourceRepositories ?? []"
+                    :score-breakdown="measurement.scoreBreakdown"
                   />
                 </td>
               </tr>

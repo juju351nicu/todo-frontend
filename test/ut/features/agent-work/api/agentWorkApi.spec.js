@@ -5,12 +5,35 @@ import {
   getAgentWorkRecords,
   getAgentWorkSessions,
 } from "@/features/agent-work/api/agentWorkApi";
+import { savedProgressScoreFixture } from "../../../../fixtures/progressScore";
 
 const mocks = vi.hoisted(() => ({ getRequest: vi.fn() }));
 vi.mock("@/shared/api/httpClient", () => ({ default: { getRequest: mocks.getRequest } }));
 
 describe("AI作業APIの読取契約", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("保存採点を正式値と別に読み取り欠落と不正な内訳を0点で埋めない", async () => {
+    const score = savedProgressScoreFixture();
+    const partial = { ...score, parts: [{ ...score.parts[0], earnedPoints: null }] };
+    const rows = [
+      { measurementId: 3, progressPercent: 69.99, scoreBreakdown: score },
+      { measurementId: 2, progressPercent: 49.99 },
+      { measurementId: 1, progressPercent: 25, scoreBreakdown: partial },
+    ];
+    mocks.getRequest.mockResolvedValue(
+      new Response(JSON.stringify({ progressMeasurements: rows }), { status: 200 })
+    );
+    const report = await getAgentWorkReport("2026-12-11", "2026-12-12");
+    expect(report.progressMeasurements.map((row) => row.progressPercent)).toEqual([
+      69.99, 49.99, 25,
+    ]);
+    expect(report.progressMeasurements.map((row) => row.scoreBreakdown)).toEqual([
+      score,
+      null,
+      null,
+    ]);
+    expect(mocks.getRequest).toHaveBeenCalledTimes(1);
+  });
   it("状態・件数・offsetを本人一覧へ送り欠落配列を空へ正規化する", async () => {
     mocks.getRequest.mockResolvedValue(
       new Response(JSON.stringify({ totalElements: 0 }), { status: 200 })

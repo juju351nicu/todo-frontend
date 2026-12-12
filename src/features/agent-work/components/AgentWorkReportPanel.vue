@@ -9,6 +9,7 @@ import {
   formatJstDateTime,
 } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
+import ProgressMeasurementScore from "@/shared/components/ProgressMeasurementScore.vue";
 
 const emit = defineEmits<{ openRecords: [session: AgentWorkSession] }>();
 
@@ -191,6 +192,7 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
                 <th>Task・計測</th>
                 <th>正式進捗</th>
                 <th>受理時刻</th>
+                <th>採点内訳</th>
               </tr>
             </thead>
             <tbody>
@@ -217,6 +219,13 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
                   {{ measurement.progressPercent.toFixed(2) }}%
                 </td>
                 <td class="whitespace-nowrap">{{ formatJstDateTime(measurement.recordedAt) }}</td>
+                <td>
+                  <ProgressMeasurementScore
+                    :measurement-id="measurement.measurementId"
+                    :schema-id="measurement.schemaId"
+                    :score="measurement.scoreBreakdown"
+                  />
+                </td>
               </tr>
             </tbody>
           </table>

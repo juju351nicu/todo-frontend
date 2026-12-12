@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import type { ExecutionSourceRepository } from "@/features/wbs/types/taskExecution";
+import type { ProgressScoreBreakdown } from "@/shared/types/progressScore";
+import ProgressMeasurementScore from "@/shared/components/ProgressMeasurementScore.vue";
 
 /** 保存済み収集値と任意診断を表示する。配点・進捗の再計算やsourceの再取得はしない。 */
 interface Props {
   measurementId: number;
   schemaId: string;
   repositories: ExecutionSourceRepository[];
+  scoreBreakdown?: ProgressScoreBreakdown | null;
 }
-defineProps<Props>();
+withDefaults(defineProps<Props>(), { scoreBreakdown: null });
 </script>
 
 <template>
+  <ProgressMeasurementScore
+    :measurement-id="measurementId"
+    :schema-id="schemaId"
+    :score="scoreBreakdown"
+  />
   <UCollapsible v-if="repositories.length" class="min-w-64">
     <UButton color="neutral" variant="ghost" trailing-icon="i-mdi-chevron-down">
       計測#{{ measurementId }}の収集根拠

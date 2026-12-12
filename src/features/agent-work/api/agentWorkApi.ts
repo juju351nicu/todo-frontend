@@ -8,6 +8,7 @@ import type { AgentWorkReport } from "@/features/agent-work/types/agentWorkRepor
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
 import { ApiError, ensureApiSuccess } from "@/shared/utils/apiError";
+import { normalizeProgressScoreBreakdown } from "@/shared/utils/progressScore";
 
 /** AI作業参照APIのstatusと安全に解析したエラー本文。 */
 export class AgentWorkApiError extends ApiError {
@@ -81,6 +82,9 @@ export const getAgentWorkReport = async (
   return {
     ...payload,
     products: payload.products ?? [],
-    progressMeasurements: payload.progressMeasurements ?? [],
+    progressMeasurements: (payload.progressMeasurements ?? []).map((measurement) => ({
+      ...measurement,
+      scoreBreakdown: normalizeProgressScoreBreakdown(measurement.scoreBreakdown),
+    })),
   };
 };

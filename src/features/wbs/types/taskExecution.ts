@@ -1,4 +1,5 @@
 import type { EstimateAssistanceMode } from "@/features/wbs/types/wbs";
+import type { ProgressScoreBreakdown } from "@/shared/types/progressScore";
 
 /** 本人が申告した公開実行設定。環境から自動検証された値ではない。 */
 export interface ExecutionSettings {
@@ -74,6 +75,8 @@ export interface ExecutionMeasurement {
   timerSessionId: number | null;
   /** 保存時点の収集根拠。旧Responseの欠落や元根拠のない履歴は空として扱う。 */
   sourceRepositories?: ExecutionSourceRepository[];
+  /** 保存時の採点。欠落を0点へ置き換えない。 */
+  scoreBreakdown?: ProgressScoreBreakdown | null;
 }
 /** V1字句計測と比較する固定HEADのkebab-case宣言。実行回数・bindの真偽は含めない。 */
 export interface TemplateDiagnostics {

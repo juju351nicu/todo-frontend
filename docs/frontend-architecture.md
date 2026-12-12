@@ -829,6 +829,8 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 期間・本人変更・権限喪失・破棄で古い応答を失効させ、初期表示・明示更新・画面復帰だけで取得する。省略flagと製品別変更記録数を使って、表示上限と未記録を区別する。区間の全記録は親の既存Dialog・pagingへ接続する。割合バーの読み上げ名はNuxt UI ProgressのgetValueLabelを使う。
 
+正式計測の「採点内訳」は、AI作業レポートとTask実行比較で共通の`ProgressMeasurementScore`を使う。API境界で任意の保存点を検証し、配点・獲得点・未獲得点を標準Progressで表示する。0点から未着手は推測せず、旧Response・欠落・未対応を0点で補わない。正式進捗はraw合計から再計算しない。展開は通信や更新を行わず、Optimus Main/EDI共通の移行指標とWork Managementの改善を区別する。
+
 
 ### 検証条件の表示
 

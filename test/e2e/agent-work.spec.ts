@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { savedProgressScoreFixture } from "../fixtures/progressScore";
+import type { ProgressScoreBreakdown } from "../../src/shared/types/progressScore";
 
 const NOW = "2026-11-28T14:00:00Z";
 const FIRST = "11111111-1111-4111-8111-111111111111";
@@ -39,7 +41,7 @@ const SESSIONS = [
 ];
 
 /** 製品別変更・未分類の記録・正式計測を区別する報告fixture。 */
-const workReport = (dateFrom: string, dateTo: string) => {
+const workReport = (dateFrom: string, dateTo: string, score?: ProgressScoreBreakdown) => {
   const profile = {
     productKey: "WORK_MANAGEMENT",
     productName: "Work Management",
@@ -163,8 +165,9 @@ const workReport = (dateFrom: string, dateTo: string) => {
         taskId: 1125,
         schemaId: "OPTIMUS_NUXT_UI_V1",
         previousProgressPercent: 60.64,
-        progressPercent: 60.77,
+        progressPercent: score?.earnedPoints ?? 60.77,
         recordedAt: NOW,
+        ...(score === undefined ? {} : { scoreBreakdown: score }),
       },
     ],
   };
@@ -181,6 +184,7 @@ const mockApplication = async (
     report?: boolean;
     truncated?: boolean;
     recordVerificationContext?: boolean;
+    score?: "saved" | "zero" | "full" | "invalid";
   } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
@@ -274,8 +278,19 @@ const mockApplication = async (
     } else if (url.pathname === "/api/v1/agent-work-report") {
       const dateFrom = url.searchParams.get("dateFrom") ?? "2026-12-11";
       const dateTo = url.searchParams.get("dateTo") ?? "2026-12-12";
+      const score = options.score ? savedProgressScoreFixture() : undefined;
+      if (score && (options.score === "zero" || options.score === "full")) {
+        const full = options.score === "full";
+        score.earnedPoints = full ? 100 : 0;
+        score.remainingPoints = full ? 0 : 100;
+        for (const part of score.parts) {
+          part.earnedPoints = full ? part.availablePoints : 0;
+          part.remainingPoints = full ? 0 : part.availablePoints;
+        }
+      }
+      if (score && options.score === "invalid") score.parts[0]!.earnedPoints = -1;
       body = options.report
-        ? workReport(dateFrom, dateTo)
+        ? workReport(dateFrom, dateTo, score)
         : {
             dateFrom,
             dateTo,
@@ -525,6 +540,86 @@ test("参照権限だけの利用者には改善Taskの作成を表示しない"
   await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
   await expect(page.getByRole("button", { name: "改善Taskの下書きを作る" })).toHaveCount(0);
 });
+
+for (const width of [320, 1280]) {
+  test(`採点内訳をkeyboardで開き正式進捗と記録件数を変えない（${width}px）`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const mutations: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/v1/") && !["GET", "OPTIONS"].includes(request.method()))
+        mutations.push(request.method() + " " + new URL(request.url()).pathname);
+    });
+    await mockApplication(page, { report: true, score: "saved" });
+    await page.goto("/agent-work");
+    const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+    const summary = report.getByText("計測#263の採点内訳", { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(report.getByText(/60.64% → 70.00%/)).toBeVisible();
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    const detail = summary.locator("..");
+    await expect(detail).toHaveAttribute("open", "");
+    await expect(detail.getByText("獲得 70 / 100点・未獲得 30点", { exact: true })).toBeVisible();
+    await expect(detail.getByRole("progressbar")).toHaveCount(7);
+    await expect(detail.getByRole("progressbar", { name: "画面部品移行の獲得点" })).toHaveAttribute(
+      "aria-valuenow",
+      "35"
+    );
+    await expect(detail.getByRole("progressbar", { name: "画面部品移行の獲得点" })).toHaveAttribute(
+      "aria-valuemax",
+      "45"
+    );
+    await expect(
+      detail.getByRole("progressbar", { name: "旧CSS・配置整理の獲得点" })
+    ).toHaveAttribute("aria-valuenow", "0");
+    await expect(detail.getByText(/Main・EDIを合わせた/)).toBeVisible();
+    await expect(report.getByText(/作業記録 47件/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+    await detail.screenshot({ path: testInfo.outputPath("saved-score.png") });
+    await summary.focus();
+    await page.keyboard.press("Space");
+    await expect(detail).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+    expect(mutations).toEqual([]);
+  });
+}
+
+for (const mode of ["zero", "full"] as const) {
+  test(`保存済み採点の${mode === "zero" ? "0点" : "100点"}を欠落と区別する`, async ({ page }) => {
+    await mockApplication(page, { report: true, score: mode });
+    await page.goto("/agent-work");
+    const summary = page.getByText("計測#263の採点内訳", { exact: true });
+    await summary.click();
+    const detail = summary.locator("..");
+    await expect(
+      detail.getByText(
+        mode === "zero" ? "獲得 0 / 100点・未獲得 100点" : "獲得 100 / 100点・未獲得 0点",
+        { exact: true }
+      )
+    ).toBeVisible();
+    const bar = detail.getByRole("progressbar", { name: "画面部品移行の獲得点" });
+    await expect(bar).toHaveAttribute("aria-valuenow", mode === "zero" ? "0" : "45");
+  });
+}
+
+for (const score of [undefined, "invalid"] as const) {
+  test(`採点${score ? "不整合" : "未記録"}を0点と表示せず元の正式値を保持する`, async ({
+    page,
+  }) => {
+    await mockApplication(page, { report: true, score });
+    await page.goto("/agent-work");
+    const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+    await expect(
+      report.getByText("採点内訳は未記録または未対応です（0点ではありません）。", { exact: true })
+    ).toBeVisible();
+    await expect(report.getByText(score ? /60.64% → 70.00%/ : /60.64% → 60.77%/)).toBeVisible();
+    await expect(report.getByText("計測#263の採点内訳", { exact: true })).toHaveCount(0);
+  });
+}
 
 test("製品別の実装・修正を記録件数と区別し作業方針・配分・正式計測を確認できる", async ({
   page,

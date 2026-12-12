@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import TaskExecutionComparisonDialog from "@/features/wbs/components/TaskExecutionComparisonDialog.vue";
 import { mountWithUi } from "../../../support/mountWithUi";
+import { savedProgressScoreFixture } from "../../../../fixtures/progressScore";
 
 const props = () => ({
   open: true,
@@ -76,6 +77,19 @@ describe("本人の設定別実績Dialog", () => {
         stubs: { Modal: { template: "<div><slot name='body'/><slot name='footer'/></div>" } },
       },
     });
+  it("収集値のない計測も採点内訳を開けてTaskや人の工数を保存しない", async () => {
+    const value = props();
+    value.comparison.measurements[0].schemaId = "OPTIMUS_NUXT_UI_V2";
+    value.comparison.measurements[0].scoreBreakdown = savedProgressScoreFixture();
+    wrapper = mountDialog(value);
+    expect(wrapper.get("summary").text()).toBe("計測#8の採点内訳");
+    await wrapper.get("summary").trigger("click");
+    expect(wrapper.text()).toContain("未獲得 30点");
+    expect(wrapper.text()).toContain("49.99%");
+    expect(wrapper.text()).toContain("収集根拠未記録");
+    expect(wrapper.emitted("save")).toBeUndefined();
+    expect(wrapper.emitted("load")).toBeUndefined();
+  });
   it("未記録と支援なし・未計測と0pt・負の実績差と進捗補正を区別する", () => {
     wrapper = mountDialog();
     for (const text of [
