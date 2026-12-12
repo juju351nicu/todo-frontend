@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getImprovements,
+  recordImprovement,
   ImprovementApiError,
   updateImprovementStatus,
   updateImprovementProduct,
@@ -168,5 +169,33 @@ describe("改善課題の製品分類API", () => {
     await expect(
       updateImprovementProduct(1, 10, { commandKey: "key", version: 1, productKey: "OPTIMUS_MAIN" })
     ).rejects.toMatchObject({ status, errorResponse: null });
+  });
+});
+
+describe("改善課題の新規登録API", () => {
+  const request = {
+    commandKey: "a9bded76-2b43-4233-87dc-997a5c8303cb",
+    improvementKey: "UI-ONE",
+    kind: "BUG",
+    title: "件名",
+    detail: "現象",
+    evidence: "根拠",
+  };
+  it("同じcommandと本文を既存POSTへ渡し、履歴を改変しない", async () => {
+    const accepted = { improvementId: 40, projectId: 7, statusCode: "OPEN", version: 0 };
+    mocks.postRequest.mockResolvedValue(new Response(JSON.stringify(accepted)));
+    expect(await recordImprovement(7, request)).toEqual(accepted);
+    expect(mocks.postRequest).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/projects/7/improvements",
+      request
+    );
+    expect(mocks.getRequest).not.toHaveBeenCalled();
+  });
+  it.each([400, 401, 403, 404, 409, 500])("登録失敗%sをfeature例外として返す", async (status) => {
+    mocks.postRequest.mockResolvedValue(new Response("not-json", { status }));
+    await expect(recordImprovement(1, request)).rejects.toMatchObject({
+      status,
+      errorResponse: null,
+    });
   });
 });

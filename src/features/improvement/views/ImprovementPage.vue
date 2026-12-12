@@ -8,6 +8,7 @@ import {
 import ProjectProductManager from "@/features/product/components/ProjectProductManager.vue";
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
 import ImprovementProductForm from "@/features/improvement/components/ImprovementProductForm.vue";
+import ImprovementCreateForm from "@/features/improvement/components/ImprovementCreateForm.vue";
 import ImprovementStatusForm from "@/features/improvement/components/ImprovementStatusForm.vue";
 import {
   getImprovementKindLabel,
@@ -21,6 +22,7 @@ import StatusAlert from "@/shared/components/StatusAlert.vue";
 const route = useRoute();
 const {
   canRead,
+  creation,
   projectId,
   projectOptions,
   statusFilter,
@@ -72,14 +74,22 @@ const statuses = [
           保存した不具合・機能要望・運用改善を確認し、必要なものをTaskの下書きへ引き継げます。
         </p>
       </div>
-      <UButton
-        v-if="canRead"
-        color="neutral"
-        variant="outline"
-        :loading="isProjectsLoading"
-        @click="loadProjects"
-        >Projectを再読込</UButton
-      >
+      <div class="flex flex-wrap gap-3">
+        <UButton
+          v-if="creation.canOpen.value"
+          :disabled="isEditorBusy || isLoading"
+          @click="creation.open"
+          >改善課題を記録</UButton
+        >
+        <UButton
+          v-if="canRead"
+          color="neutral"
+          variant="outline"
+          :loading="isProjectsLoading"
+          @click="loadProjects"
+          >Projectを再読込</UButton
+        >
+      </div>
     </div>
     <StatusAlert v-if="!canRead" type="warning"
       >改善課題の閲覧にはTaskとProjectの参照権限が必要です。</StatusAlert
@@ -194,6 +204,58 @@ const statuses = [
         >
       </nav>
     </template>
+    <UModal
+      :open="creation.isOpen.value"
+      :dismissible="!creation.isBusy.value"
+      :close="creation.isBusy.value ? false : undefined"
+      title="改善課題を記録"
+      description="担当や予定を決める前の不具合・要望を保存します。"
+      @update:open="
+        (open) => {
+          if (!open) creation.cancel();
+        }
+      "
+    >
+      <template #body>
+        <div v-if="creation.project.value" class="space-y-4">
+          <p>登録先: {{ creation.project.value.name }}</p>
+          <template v-if="creation.accepted.value">
+            <StatusAlert :type="creation.isBusy.value ? 'info' : 'warning'">
+              <p v-if="creation.isBusy.value">登録した課題の現在の内容を確認しています。</p>
+              <template v-else
+                ><p v-for="message in creation.errorMessages.value" :key="message">
+                  {{ message }}
+                </p></template
+              >
+            </StatusAlert>
+            <p class="break-words">課題キー: {{ creation.accepted.value.improvementKey }}</p>
+            <div class="flex flex-wrap justify-end gap-3">
+              <UButton
+                color="neutral"
+                variant="outline"
+                :disabled="creation.isBusy.value"
+                @click="creation.cancel"
+                >閉じる</UButton
+              >
+              <UButton :loading="creation.isBusy.value" @click="creation.reload"
+                >登録した課題を再読込</UButton
+              >
+            </div>
+          </template>
+          <ImprovementCreateForm
+            v-else
+            :key="creation.key.value"
+            :project-id="creation.project.value.projectId"
+            :editor-key="creation.key.value"
+            :can-write="creation.canOpen.value"
+            :is-busy="creation.isBusy.value"
+            :error-messages="creation.errorMessages.value"
+            @save="creation.save"
+            @cancel="creation.cancel"
+          />
+        </div>
+      </template>
+    </UModal>
     <UModal
       :open="selectedImprovement !== null"
       :dismissible="!isEditorBusy"

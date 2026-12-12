@@ -2,6 +2,7 @@ import { productCatalog } from "../../product/fixtures";
 import { describe, expect, it } from "vitest";
 import {
   getImprovementKindLabel,
+  isValidImprovementRecordInput,
   getImprovementProductLabel,
   isImprovementProductKey,
   getImprovementStatusLabel,
@@ -111,5 +112,49 @@ describe("対象製品の明示分類", () => {
       expect(isImprovementProductKey(unknown)).toBe(false);
       expect(getImprovementProductLabel(unknown)).toBe(`製品コード: ${unknown}`);
     }
+  });
+});
+
+describe("改善課題の登録入力契約", () => {
+  const valid = {
+    improvementKey: "UI-ONE",
+    kind: "BUG",
+    title: "件名",
+    detail: "現象",
+    evidence: "根拠",
+  };
+  it.each(["BUG", "FEATURE", "PROCESS"])("既知の分類%sを許可する", (kind) => {
+    expect(isValidImprovementRecordInput({ ...valid, kind })).toBe(true);
+  });
+  it("キー64文字・件名120文字・各本文4000文字の境界を許可する", () => {
+    expect(
+      isValidImprovementRecordInput({
+        ...valid,
+        improvementKey: "K".repeat(64),
+        title: "件".repeat(120),
+        detail: "現".repeat(4000),
+        evidence: "根".repeat(4000),
+      })
+    ).toBe(true);
+    expect(isValidImprovementRecordInput({ ...valid, title: "😀".repeat(60) })).toBe(true);
+    expect(isValidImprovementRecordInput({ ...valid, title: "😀".repeat(61) })).toBe(false);
+  });
+  it.each([
+    { improvementKey: "" },
+    { improvementKey: "lower-case" },
+    { improvementKey: "K".repeat(65) },
+    { kind: "constructor" },
+    { kind: "__proto__" },
+    { title: "　 " },
+    { title: "件".repeat(121) },
+    { detail: null },
+    { detail: "現".repeat(4001) },
+    { evidence: [] },
+    { evidence: "根".repeat(4001) },
+  ])("不正な項目(%#)を拒否する", (invalid) => {
+    expect(isValidImprovementRecordInput({ ...valid, ...invalid })).toBe(false);
+  });
+  it.each([null, undefined, [], "text"])("外部の不正な形(%#)を拒否する", (input) => {
+    expect(isValidImprovementRecordInput(input)).toBe(false);
   });
 });

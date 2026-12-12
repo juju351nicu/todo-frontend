@@ -1,13 +1,18 @@
 import type {
   ImprovementStatus,
   ImprovementStatusInput,
+  ImprovementRecordInput,
 } from "@/features/improvement/types/improvement";
 
 /** Backendの改善課題キーと同じ入力上限。 */
 export const IMPROVEMENT_KEY_MAX_LENGTH = 64;
 
-/** Backendの対応結果本文と同じUTF-16文字数上限。 */
-export const IMPROVEMENT_RESOLUTION_MAX_LENGTH = 4000;
+/** Backendの件名と同じUTF-16文字数上限。 */
+export const IMPROVEMENT_TITLE_MAX_LENGTH = 120;
+/** Backendの現象・根拠・対応結果に共通のUTF-16文字数上限。 */
+export const IMPROVEMENT_TEXT_MAX_LENGTH = 4000;
+/** 対応結果の入力上限。現象・根拠と共通のBackend契約を使う。 */
+export const IMPROVEMENT_RESOLUTION_MAX_LENGTH = IMPROVEMENT_TEXT_MAX_LENGTH;
 
 /** Backendのキー形式。空欄は検索条件なしとして扱う。 */
 export const isValidImprovementKeyFilter = (value: string): boolean =>
@@ -15,6 +20,25 @@ export const isValidImprovementKeyFilter = (value: string): boolean =>
 
 const STATUS_LABELS = { OPEN: "未対応", IN_PROGRESS: "対応中", RESOLVED: "解決済み" } as const;
 const KIND_LABELS = { BUG: "不具合", FEATURE: "機能要望", PROCESS: "運用改善" } as const;
+
+const isRequiredText = (value: unknown, limit: number): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= limit;
+
+/** Backendが必須とするキー・分類・空白でない本文と、UTF-16文字数を検査する。 */
+export const isValidImprovementRecordInput = (value: unknown): value is ImprovementRecordInput => {
+  if (typeof value !== "object" || value === null) return false;
+  const input = value as Record<string, unknown>;
+  return (
+    typeof input.improvementKey === "string" &&
+    input.improvementKey !== "" &&
+    isValidImprovementKeyFilter(input.improvementKey) &&
+    typeof input.kind === "string" &&
+    Object.hasOwn(KIND_LABELS, input.kind) &&
+    isRequiredText(input.title, IMPROVEMENT_TITLE_MAX_LENGTH) &&
+    isRequiredText(input.detail, IMPROVEMENT_TEXT_MAX_LENGTH) &&
+    isRequiredText(input.evidence, IMPROVEMENT_TEXT_MAX_LENGTH)
+  );
+};
 
 /** 既知の対応状態だけを編集対象とし、prototype名や将来コードを推測しない。 */
 export const isImprovementStatus = (code: unknown): code is ImprovementStatus =>

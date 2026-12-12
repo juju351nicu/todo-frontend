@@ -11,6 +11,7 @@ import {
   ImprovementApiError,
   updateImprovementStatus,
   updateImprovementProduct,
+  recordImprovement,
 } from "@/features/improvement/api/improvementApi";
 import type {
   Improvement,
@@ -19,9 +20,12 @@ import type {
   ImprovementStatusInput,
   ImprovementProductInput,
   ImprovementProductKey,
+  ImprovementRecordRequest,
+  ImprovementRecordSubmission,
 } from "@/features/improvement/types/improvement";
 import {
   isValidImprovementKeyFilter,
+  isValidImprovementRecordInput,
   IMPROVEMENT_KEY_MAX_LENGTH,
   isImprovementStatus,
   isValidImprovementStatusInput,
@@ -57,6 +61,28 @@ export const useImprovementPage = (
   );
   const projects = ref<ProjectSummary[]>([]);
   const projectId = ref<number | undefined>();
+  const creationProject = computed(() =>
+    projects.value.find((project) => project.projectId === projectId.value)
+  );
+  const canCreate = computed(
+    () =>
+      canRead.value &&
+      user.hasPermission("TASK_CREATE") &&
+      !isProjectsLoading.value &&
+      creationProject.value?.status === "ACTIVE" &&
+      (creationProject.value.projectRole !== null || user.hasRole("SYSTEM_ADMIN"))
+  );
+  const isCreationOpen = ref(false);
+  const isCreating = ref(false);
+  const creationKey = ref(0);
+  const creationErrorMessages = ref<string[]>([]);
+  const acceptedCreation = ref<{
+    projectId: number;
+    improvementKey: string;
+    improvementId: number;
+  } | null>(null);
+  const creationRequests = createLatestRequestTracker();
+  let creationCommand: { fingerprint: string; request: ImprovementRecordRequest } | null = null;
   const statusFilter = ref<ImprovementStatus | "ALL">("ALL");
   const keyFilter = ref("");
   const productFilter = ref<ImprovementProductKey>(ALL_PRODUCTS_FILTER);
@@ -80,7 +106,9 @@ export const useImprovementPage = (
   const isLoading = ref(false);
   const noticeMessage = ref("");
   const statusPermission = computed(() => user.hasPermission("TASK_UPDATE"));
-  const isEditorBusy = computed(() => statusEditor.isBusy.value || productEditor.isBusy.value);
+  const isEditorBusy = computed(
+    () => statusEditor.isBusy.value || productEditor.isBusy.value || isCreating.value
+  );
   const currentCursor = ref<number | undefined>();
   const previousCursors = ref<(number | undefined)[]>([]);
   const listRequests = createLatestRequestTracker();
@@ -90,6 +118,16 @@ export const useImprovementPage = (
   let applyingLink = false;
   let activeQuery: string | null = null;
   let appliedKey = "";
+  /** 登録先・利用者・入力期間を離れた処理を、同じProjectへ戻った後にも採用しない。 */
+  const clearCreation = (): void => {
+    creationRequests.begin();
+    creationKey.value += 1;
+    isCreationOpen.value = false;
+    isCreating.value = false;
+    creationErrorMessages.value = [];
+    acceptedCreation.value = null;
+    creationCommand = null;
+  };
   const taskDraft = useTaskDraftPreparation(() => {
     const selected = selectedImprovement.value;
     return selected ? `${selected.projectId}:${selected.improvementId}:${selected.version}` : null;
@@ -212,6 +250,7 @@ export const useImprovementPage = (
   };
   /** 利用者/参照権限変更と画面終了でProject取得も失効させる。 */
   const clearAll = (): void => {
+    clearCreation();
     projectRequests.begin();
     projects.value = [];
     hasLoadedProjects.value = false;
@@ -350,6 +389,131 @@ export const useImprovementPage = (
       clearEditors();
       selectedImprovement.value = current;
     }
+  };
+  /** 現在操作できる登録先だけに、空の入力期間を開始する。 */
+  const openCreation = (): void => {
+    if (
+      disposed ||
+      !canCreate.value ||
+      isEditorBusy.value ||
+      isLoading.value ||
+      isCreationOpen.value
+    )
+      return;
+    clearCreation();
+    clearEditors();
+    selectedImprovement.value = null;
+    isCreationOpen.value = true;
+  };
+  const cancelCreation = (): void => {
+    if (!isCreating.value) clearCreation();
+  };
+  /** 受理済みの課題は再POSTせず、完全一致GETで現在状態を確認する。 */
+  const reloadCreatedImprovement = async (): Promise<void> => {
+    const accepted = acceptedCreation.value;
+    if (
+      disposed ||
+      !canRead.value ||
+      !isCreationOpen.value ||
+      isCreating.value ||
+      !accepted ||
+      accepted.projectId !== projectId.value
+    )
+      return;
+    const isCurrent = creationRequests.begin();
+    isCreating.value = true;
+    creationErrorMessages.value = [];
+    try {
+      clearList();
+      applyingLink = true;
+      try {
+        keyFilter.value = accepted.improvementKey;
+        appliedKey = accepted.improvementKey;
+        statusFilter.value = "ALL";
+        productFilter.value = ALL_PRODUCTS_FILTER;
+      } finally {
+        applyingLink = false;
+      }
+      const loaded = await loadPage(undefined);
+      if (!isCurrent()) return;
+      const current = loaded
+        ? page.value?.improvements.find(
+            (improvement) =>
+              improvement.improvementId === accepted.improvementId &&
+              improvement.projectId === accepted.projectId &&
+              improvement.improvementKey === accepted.improvementKey
+          )
+        : undefined;
+      if (!current) {
+        creationErrorMessages.value = [
+          "課題の登録は受け付けました。現在の内容を取得できていません。再読込するか、課題キーで検索してください。",
+        ];
+        return;
+      }
+      clearCreation();
+      openDetail(current);
+      noticeMessage.value = "改善課題を記録しました。";
+    } finally {
+      if (isCurrent()) isCreating.value = false;
+    }
+  };
+  /** 現在の入力だけを一回保存し、通信再試行では同じ本文とcommandを維持する。 */
+  const saveCreation = async (submission: ImprovementRecordSubmission): Promise<void> => {
+    if (
+      disposed ||
+      !canCreate.value ||
+      !isCreationOpen.value ||
+      isCreating.value ||
+      acceptedCreation.value ||
+      !submission ||
+      submission.projectId !== projectId.value ||
+      submission.editorKey !== creationKey.value
+    )
+      return;
+    if (!isValidImprovementRecordInput(submission)) {
+      creationErrorMessages.value = [
+        "課題キー・分類・件名・現象・根拠の必須項目と文字数を確認してください。",
+      ];
+      return;
+    }
+    const { improvementKey, kind, title, detail, evidence } = submission;
+    const input = { improvementKey, kind, title, detail, evidence };
+    const fingerprint = JSON.stringify({ projectId: submission.projectId, ...input });
+    if (creationCommand?.fingerprint !== fingerprint)
+      creationCommand = {
+        fingerprint,
+        request: { ...input, commandKey: crypto.randomUUID() },
+      };
+    const isCurrent = creationRequests.begin();
+    isCreating.value = true;
+    creationErrorMessages.value = [];
+    try {
+      const accepted = await recordImprovement(submission.projectId, creationCommand.request);
+      if (!isCurrent()) return;
+      acceptedCreation.value = {
+        projectId: submission.projectId,
+        improvementKey,
+        improvementId: accepted.improvementId,
+      };
+    } catch (error: unknown) {
+      if (!isCurrent()) return;
+      if (isUnauthorizedApiError(error)) await expireSession(clearAll);
+      else if (
+        error instanceof ImprovementApiError &&
+        (error.status === 403 || error.status === 404)
+      ) {
+        clearCreation();
+        await handleFailure(error);
+      } else
+        creationErrorMessages.value = [
+          error instanceof ImprovementApiError && error.status === 409
+            ? "同じ課題キーが登録されています。課題キーを確認するか、そのキーで検索してください。"
+            : "改善課題を記録できませんでした。同じ内容で再試行できます。",
+        ];
+    } finally {
+      if (isCurrent()) isCreating.value = false;
+    }
+    if (isCurrent() && acceptedCreation.value) await reloadCreatedImprovement();
   };
   /** URLの識別子も参照可能Projectを確認し、現在の完全一致結果だけを詳細へ渡す。 */
   const openLinkRequest = async (request: ImprovementLinkRequest): Promise<void> => {
@@ -506,6 +670,7 @@ export const useImprovementPage = (
       )
     );
   };
+  watch([() => user.accountId, projectId, canCreate], clearCreation, { flush: "sync" });
   watch(
     [projectId, statusFilter, productFilter],
     () => {
@@ -561,6 +726,19 @@ export const useImprovementPage = (
   });
   return {
     canRead,
+    creation: {
+      canOpen: canCreate,
+      project: creationProject,
+      isOpen: isCreationOpen,
+      isBusy: isCreating,
+      key: creationKey,
+      errorMessages: creationErrorMessages,
+      accepted: acceptedCreation,
+      open: openCreation,
+      cancel: cancelCreation,
+      save: saveCreation,
+      reload: reloadCreatedImprovement,
+    },
     projects,
     projectId,
     projectOptions,

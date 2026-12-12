@@ -3,6 +3,29 @@ import type { ProductCatalog } from "@/features/product/types/product";
 /** 改善課題の対応状態。通常Taskの完了状態とは独立する。 */
 export type ImprovementStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED";
 
+/** 登録時に選択する、不具合・機能要望・運用改善の分類。 */
+export type ImprovementKind = "BUG" | "FEATURE" | "PROCESS";
+
+/** 担当・日程の決定前に記録する課題。本文は非実行の文字列として扱う。 */
+export interface ImprovementRecordInput {
+  improvementKey: string;
+  kind: ImprovementKind;
+  title: string;
+  detail: string;
+  evidence: string;
+}
+
+/** 同じ内容の再試行で変更しないcommandを持つ、既存の登録API契約。 */
+export interface ImprovementRecordRequest extends ImprovementRecordInput {
+  commandKey: string;
+}
+
+/** 現在の登録先と入力期間へ結び付けた新規登録通知。 */
+export interface ImprovementRecordSubmission extends ImprovementRecordInput {
+  projectId: number;
+  editorKey: number;
+}
+
 /** Backendが保存した改善課題。本文・根拠・対応結果を通常の文字列として扱う。 */
 export interface Improvement {
   improvementId: number;

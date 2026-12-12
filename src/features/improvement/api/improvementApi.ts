@@ -7,6 +7,7 @@ import type {
   ImprovementProductKey,
   ImprovementProductRequest,
   ImprovementProductResponse,
+  ImprovementRecordRequest,
 } from "@/features/improvement/types/improvement";
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
@@ -18,6 +19,23 @@ export class ImprovementApiError extends ApiError {
     super("ImprovementApiError", "改善課題API", status, response);
   }
 }
+
+/**
+ * 担当・日程未定の改善課題を記録する。Session/CSRFと同一commandの再送を使う。
+ * @returns 最初の受理時点の課題。現在の内容・製品・操作可否は一覧から再取得する
+ * @throws ImprovementApiError 入力不正・権限不足・archive・同じキーの競合等のHTTP失敗
+ */
+export const recordImprovement = async (
+  projectId: number,
+  request: ImprovementRecordRequest
+): Promise<Improvement> => {
+  const response = await HttpClient.postRequest(
+    `/api/v1/projects/${projectId}/improvements`,
+    request
+  );
+  await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
+  return (await response.json()) as Improvement;
+};
 
 /**
  * Sessionで参照可能なProjectの改善課題をID降順で取得する。書込は行わない。

@@ -29,6 +29,11 @@ const mockApplication = async (
   const errors: string[] = [];
   let savedTask: Record<string, unknown> | null = null;
   let currentIssue = { ...ISSUE };
+  const recordRequests: Record<string, unknown>[] = [];
+  const recordReceipts = new Map<string, { fingerprint: string; accepted: typeof ISSUE }>();
+  let loseRecordReply = false;
+  let rejectRecord: number | null = null;
+  let rejectRead: number | null = null;
   const statusRequests: Record<string, unknown>[] = [];
   const statusReceipts = new Map<string, { fingerprint: string; accepted: typeof ISSUE }>();
   let loseStatusReply = false;
@@ -152,7 +157,51 @@ const mockApplication = async (
           { ...project, projectId: 4, projectKey: "OLD", name: "過去Project", status: "ARCHIVED" },
         ],
       };
-    else if (/\/projects\/(1|3)\/products(?:\/[A-Z0-9_-]+)?$/.test(url.pathname)) {
+    else if (/\/projects\/(1|3)\/improvements$/.test(url.pathname) && request.method() === "POST") {
+      const payload = request.postDataJSON() as Record<string, unknown>;
+      recordRequests.push(payload);
+      expect(request.headers()["x-xsrf-token"]).toBe("synthetic-improvement-test");
+      if (rejectRecord !== null || !permissions.includes("TASK_CREATE")) {
+        const status = rejectRecord ?? 403;
+        rejectRecord = null;
+        if (status === 401) isSessionValid = false;
+        await route.fulfill({ status, headers, json: { message: "private record detail" } });
+        return;
+      }
+      const commandKey = String(payload.commandKey);
+      const fingerprint = JSON.stringify(payload);
+      let receipt = recordReceipts.get(commandKey);
+      if (receipt && receipt.fingerprint !== fingerprint) {
+        await route.fulfill({ status: 409, headers, json: {} });
+        return;
+      }
+      if (!receipt) {
+        const { commandKey: _commandKey, ...input } = payload;
+        currentIssue = {
+          ...ISSUE,
+          ...input,
+          projectId: Number(url.pathname.split("/")[4]),
+          improvementId: 40,
+          statusCode: "OPEN",
+          resolution: "",
+          version: 0,
+        };
+        receipt = { fingerprint, accepted: { ...currentIssue } };
+        recordReceipts.set(commandKey, receipt);
+      }
+      if (loseRecordReply) {
+        loseRecordReply = false;
+        await route.abort("failed");
+        return;
+      }
+      await route.fulfill({ status: 201, headers, json: receipt.accepted });
+      return;
+    } else if (/\/projects\/(1|3|4)\/improvements$/.test(url.pathname) && rejectRead !== null) {
+      const status = rejectRead;
+      rejectRead = null;
+      await route.fulfill({ status, headers, json: {} });
+      return;
+    } else if (/\/projects\/(1|3)\/products(?:\/[A-Z0-9_-]+)?$/.test(url.pathname)) {
       const identifier = Number(url.pathname.split("/")[4]);
       if (request.method() === "GET") body = masterCatalog(identifier);
       else {
@@ -398,6 +447,17 @@ const mockApplication = async (
     statusRequests,
     productRequests,
     masterRequests,
+    recordRequests,
+    recordReceipts,
+    loseNextRecordReply: () => {
+      loseRecordReply = true;
+    },
+    rejectNextRecord: (status: number) => {
+      rejectRecord = status;
+    },
+    rejectNextRead: (status: number) => {
+      rejectRead = status;
+    },
     setProduct: (productKey: string, version: number) => {
       currentProductKey = productKey;
       currentIssue = { ...currentIssue, version };
@@ -1364,4 +1424,190 @@ test("同じ画面でリンク先を変えた後の遅い旧応答は新しい�
   } finally {
     release();
   }
+});
+
+/** 登録先選択後、実際の標準Modalから必須本文を入力する。 */
+const openRecordForm = async (page: Page) => {
+  await page.getByRole("button", { name: "改善課題を記録", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "改善課題を記録", exact: true });
+  await dialog.getByLabel("件名", { exact: true }).fill("画面から気付いた不便");
+  await dialog.getByLabel("現象・期待する動作", { exact: true }).fill("入力をその場で保存したい");
+  await dialog
+    .getByLabel("再現条件・根拠", { exact: true })
+    .fill("<img src=x onerror=alert(1)>\nhttps://example.invalid/never-fetch");
+  return dialog;
+};
+
+test("新規記録: 390pxで必須本文を保存し、再読込後も課題を確認できる", async ({ page }, info) => {
+  const fixture = await mockApplication(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  const key = await dialog.getByLabel("課題キー", { exact: true }).inputValue();
+  expect(key).toMatch(/^ISSUE-[A-F0-9-]{36}$/);
+  await expect(dialog.getByRole("button", { name: "改善課題を保存", exact: true })).toBeEnabled();
+  await dialog.screenshot({ path: info.outputPath("improvement-record-mobile.png") });
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await expect(detail).toContainText("画面から気付いた不便");
+  await expect(detail).toContainText("<img src=x onerror=alert(1)>");
+  await expect(detail.locator("img")).toHaveCount(0);
+  expect(fixture.recordRequests).toHaveLength(1);
+  expect(fixture.recordReceipts.size).toBe(1);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.productRequests).toEqual([]);
+  await page.reload();
+  await openProject(page);
+  await page.getByLabel("課題キー（完全一致）", { exact: true }).fill(key);
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await page.getByRole("button", { name: `改善課題 ${key} の詳細`, exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "入力をその場で保存したい"
+  );
+  expect(fixture.recordRequests).toHaveLength(1);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("新規記録: 入力の取消は課題もTaskも作らない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  await dialog.getByRole("button", { name: "登録を取り消す", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(fixture.recordRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("新規記録: 権限なしとarchive済みProjectでは入口を表示しない", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ"]);
+  await page.goto("/improvements");
+  await openProject(page);
+  await expect(page.getByRole("button", { name: "改善課題を記録", exact: true })).toHaveCount(0);
+  await openProject(page, "過去Project (OLD) / アーカイブ");
+  await expect(page.getByRole("button", { name: "改善課題を記録", exact: true })).toHaveCount(0);
+  expect(fixture.recordRequests).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("新規記録: 応答喪失後の再試行は同一commandで、古い受理より現在状態を開く", async ({
+  page,
+}) => {
+  const fixture = await mockApplication(page);
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  fixture.loseNextRecordReply();
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(dialog).toContainText("同じ内容で再試行できます");
+  fixture.setCurrentIssue({ evidence: "現在の検証結果", version: 7, statusCode: "IN_PROGRESS" });
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await expect(detail).toContainText("現在の検証結果");
+  await expect(detail).toContainText("対応中");
+  expect(fixture.recordRequests).toHaveLength(2);
+  expect(fixture.recordRequests[1]).toEqual(fixture.recordRequests[0]);
+  expect(fixture.recordReceipts.size).toBe(1);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("新規記録: 受理後の取得失敗は保存済みと示し、再読込でPOSTを増やさない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  fixture.rejectNextRead(500);
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(dialog).toContainText("課題の登録は受け付けました");
+  await expect(dialog.getByRole("button", { name: "改善課題を保存", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "登録した課題を再読込", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "画面から気付いた不便"
+  );
+  expect(fixture.recordRequests).toHaveLength(1);
+  expect(fixture.recordReceipts.size).toBe(1);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+for (const status of [401, 409])
+  test(`新規記録: HTTP ${status}を安全な案内へ変換する`, async ({ page }) => {
+    const fixture = await mockApplication(page);
+    await page.goto("/improvements");
+    await openProject(page);
+    const dialog = await openRecordForm(page);
+    fixture.rejectNextRecord(status);
+    await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+    if (status === 401) {
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole("heading", { name: "ログイン", exact: true })).toBeVisible();
+    } else {
+      await expect(dialog).toContainText("同じ課題キーが登録されています");
+      await expect(dialog.getByLabel("件名", { exact: true })).toHaveValue("画面から気付いた不便");
+      await expect(dialog).not.toContainText("private record detail");
+    }
+    expect(fixture.recordRequests).toHaveLength(1);
+    expect(fixture.recordReceipts.size).toBe(0);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  });
+
+test("新規記録: 保存待機中のEsc・外側click・再送・取消で入力を捨てない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  let release: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => /\/projects\/1\/improvements$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.fallback();
+    }
+  );
+  const request = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && /\/improvements$/.test(new URL(request.url()).pathname)
+  );
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await request;
+  try {
+    await expect(
+      dialog.getByRole("button", { name: "登録を取り消す", exact: true })
+    ).toBeDisabled();
+    await expect(
+      dialog.getByRole("button", { name: "改善課題を保存", exact: true })
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.mouse.click(5, 5);
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("件名", { exact: true }).press("Enter");
+  } finally {
+    release?.();
+  }
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toBeVisible();
+  expect(fixture.recordRequests).toHaveLength(1);
+  expect(fixture.errors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("新規記録: 作成permissionがあってもarchive済みProjectへ記録しない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  await page.goto("/improvements");
+  await openProject(page);
+  await expect(page.getByRole("button", { name: "改善課題を記録", exact: true })).toBeVisible();
+  await openProject(page, "過去Project (OLD) / アーカイブ");
+  await expect(page.getByRole("button", { name: "改善課題を記録", exact: true })).toHaveCount(0);
+  expect(fixture.recordRequests).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
 });

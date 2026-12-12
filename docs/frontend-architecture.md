@@ -847,6 +847,14 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 DB fixtureは各実DB journeyが依存する`auth-setup-<fixture>`だけが準備する。認証testのtagとprojectのmetadataを対応させ、改善課題・AI作業・公開画面のprojectはDB setupへ依存させない。global setupは認証fileとrun専用の非公開準備記録だけを初期化する。SQL実行前に対象を記録し、global teardownは部分失敗した対象を含め、今回準備を開始したfixtureだけを回収する。回収失敗でも残りとCookie fileを処理し、失敗対象の記録を残す。合成APIのprojectは除外環境変数なしでもDBを呼ばず、`E2E_SKIP_DATABASE_FIXTURE=true`によるSQL非実行の指定も引き続き使える。fixtureのSQLと通常Task・人実績の処理は変更しない。
 
+### 画面から改善課題を記録する
+
+参照するProjectを選ぶと、TASK_CREATEとProject操作権限を持つ利用者へ「改善課題を記録」を表示する。ACTIVEのProjectだけに記録し、担当・日程・通常Taskは作成しない。`ImprovementCreateForm`は`useDialogForm`で分類・件名・現象・根拠・課題キーを入力する。キーは一意な値を自動入力し、利用者も変更できる。既存POSTとSession/CSRFを使い、Backendの上限・必須条件を親の通知受理時にも検査する。
+
+`useImprovementPage`が登録期間・Project・利用者・現在権限を照合し、二重保存と処理中の取消を防ぐ。同じ本文の通信再試行は同じcommandを再送し、変更本文には新しいcommandを使う。401は共通Session破棄、403/404は旧表示を破棄、409は入力を保持してキー確認を案内する。登録後は全状態・全製品の完全一致GETで現在の課題を開き、受理履歴を最新状態として採用しない。
+
+受理後のGET失敗は登録済みとして区別し、再POSTなしの再読込へ切り替える。参照範囲・認証・Project変更と画面破棄で遅い受理/失敗を失効させ、本文をURLやWeb Storageへ保存しない。新規の対象製品は既存契約どおり未分類で、必要に応じ詳細の製品変更を使う。UIの合成API検証と、MCPによる実DBの改善課題記録は別の検証範囲として扱う。
+
 ### 改善課題の直接リンク
 
 `/improvements?projectId=1&improvementKey=WMQ-ONE`のように、Projectと完全一致の課題キーだけで詳細を開ける。詳細の「この課題へのリンク」は同じアプリ内の識別子付きURLを別タブで開く。本文・根拠・権限はURLへ含めない。リンク指定のない通常入口はProjectを自動選択しない。
