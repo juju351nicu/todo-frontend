@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { useRoute } from "vue-router";
+import { ROUTE_NAMES } from "@/app/router/routeNames";
+import {
+  readImprovementLink,
+  buildImprovementLink,
+} from "@/features/improvement/utils/improvementLink";
 import ProjectProductManager from "@/features/product/components/ProjectProductManager.vue";
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
 import ImprovementProductForm from "@/features/improvement/components/ImprovementProductForm.vue";
@@ -12,6 +18,7 @@ import TaskDraftPreparationDialog from "@/features/task/components/TaskDraftPrep
 import { formatJstDateTime } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
 
+const route = useRoute();
 const {
   canRead,
   projectId,
@@ -45,7 +52,9 @@ const {
   closeDetail,
   handleDetailVisibility,
   prepareTask,
-} = useImprovementPage();
+} = useImprovementPage(() =>
+  route.name === ROUTE_NAMES.improvements ? readImprovementLink(route.query) : { kind: "none" }
+);
 const statuses = [
   { value: "ALL", label: "すべて" },
   { value: "OPEN", label: getImprovementStatusLabel("OPEN") },
@@ -262,6 +271,14 @@ const statuses = [
       <template v-if="!statusEditor.isOpen.value && !productEditor.isOpen.value" #footer
         ><div class="flex w-full flex-wrap justify-end gap-3">
           <UButton color="neutral" variant="outline" @click="closeDetail">閉じる</UButton
+          ><UButton
+            v-if="selectedImprovement"
+            :to="buildImprovementLink(selectedImprovement)"
+            target="_blank"
+            icon="i-mdi-link-variant"
+            color="neutral"
+            variant="outline"
+            >この課題へのリンク</UButton
           ><UButton
             v-if="statusEditor.canOpen.value"
             color="neutral"

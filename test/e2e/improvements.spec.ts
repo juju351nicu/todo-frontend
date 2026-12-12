@@ -445,7 +445,10 @@ test("保存した改善課題の詳細・出所・対応結果を表示し参�
   await expect(detail.getByText("画面と下書きの連携を追加", { exact: true })).toBeVisible();
   await expect(detail.getByText(ISSUE.evidence, { exact: true })).toBeVisible();
   await expect(detail.locator("img")).toHaveCount(0);
-  await expect(detail.locator("a")).toHaveCount(0);
+  await expect(detail.locator("a")).toHaveCount(1);
+  await expect(
+    detail.getByRole("link", { name: "この課題へのリンク", exact: true })
+  ).toHaveAttribute("href", "/improvements?projectId=1&improvementKey=WMQ-20261212-009");
   await page.screenshot({ path: testInfo.outputPath("improvement-detail.png"), fullPage: true });
   await detail.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(detail).toBeHidden();
@@ -1242,4 +1245,123 @@ test("DBマスターの新製品を画面から登録・分類・名称変更・
   expect(fixture.created).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
   expect(fixture.errors).toEqual([]);
+});
+
+test("直接リンクから解決済み課題を開き、390pxでも共有リンクと通常の詳細操作を保つ", async ({
+  page,
+}, testInfo) => {
+  const fixture = await mockApplication(page);
+  fixture.setCurrentIssue({ statusCode: "RESOLVED" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/improvements?projectId=1&improvementKey=WMQ-20261212-009");
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText("改善課題からTaskへ進む");
+  const link = detail.getByRole("link", { name: "この課題へのリンク", exact: true });
+  await link.scrollIntoViewIfNeeded();
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute(
+    "href",
+    "/improvements?projectId=1&improvementKey=WMQ-20261212-009"
+  );
+  await expect(link).toHaveAttribute("target", "_blank");
+  expect(fixture.queries).toHaveLength(1);
+  expect(fixture.queries[0].searchParams.get("improvementKey")).toBe(ISSUE.improvementKey);
+  expect(fixture.queries[0].searchParams.has("statusCode")).toBe(false);
+  await page.screenshot({
+    path: testInfo.outputPath("improvement-direct-link-mobile.png"),
+    fullPage: true,
+  });
+  await page.reload();
+  await expect(detail).toBeVisible();
+  expect(fixture.created).toEqual([]);
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+for (const query of [
+  "projectId=1",
+  "projectId=1&projectId=3&improvementKey=WMQ-ONE",
+  "projectId=999&improvementKey=WMQ-ONE",
+]) {
+  test(`不正または参照不可の直接リンクは課題APIへ進まない ${query}`, async ({ page }) => {
+    const fixture = await mockApplication(page);
+    await page.goto(`/improvements?${query}`);
+    await expect(page.getByText(/リンク.*(確認|参照)/).first()).toBeVisible();
+    expect(fixture.queries).toEqual([]);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    expect(fixture.errors).toEqual([]);
+  });
+}
+test("直接リンクのキーが見つからない場合に別の詳細を開かない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  await page.goto("/improvements?projectId=1&improvementKey=MISSING");
+  await expect(
+    page.getByText("リンク先の改善課題が見つかりません。Projectと課題キーを確認してください。", {
+      exact: true,
+    })
+  ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toHaveCount(0);
+  expect(fixture.queries).toHaveLength(1);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+test("同じ画面でリンク先を変えた後の遅い旧応答は新しい詳細を上書きしない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/projects/1/improvements?**", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fallback();
+      return;
+    }
+    if (
+      new URL(route.request().url()).searchParams.get("improvementKey") !== ISSUE.improvementKey
+    ) {
+      await route.fallback();
+      return;
+    }
+    await held;
+    await route.fulfill({
+      json: { improvements: [ISSUE], nextBeforeId: null },
+      headers: {
+        "access-control-allow-origin": "http://localhost:8081",
+        "access-control-allow-credentials": "true",
+      },
+    });
+  });
+  try {
+    await page.goto("/improvements?projectId=1&improvementKey=WMQ-20261212-009");
+    await expect(
+      page.getByRole("combobox", { name: "参照するProject", exact: true })
+    ).toContainText("Optimus");
+    fixture.setCurrentIssue({ improvementKey: "WMQ-TWO", title: "現在の課題" });
+    await page.evaluate(async () => {
+      const element = document.querySelector("#app") as HTMLElement & {
+        __vue_app__?: {
+          config: { globalProperties: { $router?: { push: (path: string) => Promise<unknown> } } };
+        };
+      };
+      const router = element.__vue_app__?.config.globalProperties.$router;
+      if (!router) throw new Error("Router not mounted");
+      await router.push("/improvements?projectId=1&improvementKey=WMQ-TWO");
+    });
+    const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+    await expect(detail).toContainText("現在の課題");
+    release();
+    await page.waitForLoadState("networkidle");
+    await expect(detail).toContainText("WMQ-TWO");
+    await expect(detail).not.toContainText(ISSUE.title);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.statusRequests).toEqual([]);
+    expect(fixture.productRequests).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    expect(fixture.errors).toEqual([]);
+  } finally {
+    release();
+  }
 });

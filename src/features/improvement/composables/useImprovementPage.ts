@@ -29,6 +29,7 @@ import {
   getImprovementProductLabel,
 } from "@/features/improvement/utils/improvement";
 import { buildImprovementIssueTaskDraft } from "@/features/improvement/utils/improvementTaskDraft";
+import type { ImprovementLinkRequest } from "@/features/improvement/utils/improvementLink";
 import { useImprovementEditor } from "@/features/improvement/composables/useImprovementEditor";
 import ProjectApi from "@/features/project/api/projectApi";
 import type { ProjectSummary } from "@/features/project/types/project";
@@ -41,8 +42,11 @@ const PAGE_SIZE = 20;
 /**
  * 参照可能なProjectの改善課題を検索・cursor移動し、対応状態の更新とTask下書きを準備する。
  * 認証・Project・条件変更と破棄で古い応答を失効させる。定期polling・Task/課題の自動登録は行わない。
+ * @param readLinkRequest 検証済みの現在URL識別子。省略時はProjectの自動選択を行わない。
  */
-export const useImprovementPage = () => {
+export const useImprovementPage = (
+  readLinkRequest: () => ImprovementLinkRequest = () => ({ kind: "none" })
+) => {
   const user = useUserStore();
   const { expireSession } = useSessionExpiry();
   const canRead = computed(
@@ -81,7 +85,9 @@ export const useImprovementPage = () => {
   const previousCursors = ref<(number | undefined)[]>([]);
   const listRequests = createLatestRequestTracker();
   const projectRequests = createLatestRequestTracker();
+  const linkRequests = createLatestRequestTracker();
   let disposed = false;
+  let applyingLink = false;
   let activeQuery: string | null = null;
   let appliedKey = "";
   const taskDraft = useTaskDraftPreparation(() => {
@@ -193,6 +199,7 @@ export const useImprovementPage = () => {
 
   /** 新しい表示対象では古い一覧・詳細・下書きとcursorを残さない。 */
   const clearList = (): void => {
+    linkRequests.begin();
     clearEditors();
     noticeMessage.value = "";
     listRequests.begin();
@@ -344,6 +351,58 @@ export const useImprovementPage = () => {
       selectedImprovement.value = current;
     }
   };
+  /** URLの識別子も参照可能Projectを確認し、現在の完全一致結果だけを詳細へ渡す。 */
+  const openLinkRequest = async (request: ImprovementLinkRequest): Promise<void> => {
+    if (disposed || !canRead.value) return;
+    clearList();
+    const isCurrent = linkRequests.begin();
+    errorMessages.value = [];
+    // Project/条件の同期watchによる途中の無条件検索を発生させない。
+    applyingLink = true;
+    try {
+      projectId.value = undefined;
+      keyFilter.value = "";
+      appliedKey = "";
+      statusFilter.value = "ALL";
+      productFilter.value = ALL_PRODUCTS_FILTER;
+    } finally {
+      applyingLink = false;
+    }
+    if (request.kind === "none") return;
+    if (request.kind === "invalid") {
+      errorMessages.value = [
+        "改善課題のリンクを確認してください。Projectと課題キーの指定が不正です。",
+      ];
+      return;
+    }
+    if (!hasLoadedProjects.value) await loadProjects();
+    if (!isCurrent() || !hasLoadedProjects.value) return;
+    if (!projects.value.some((project) => project.projectId === request.projectId)) {
+      errorMessages.value = [
+        "このリンクのProjectを参照できません。Projectと権限を確認してください。",
+      ];
+      return;
+    }
+    applyingLink = true;
+    try {
+      keyFilter.value = request.improvementKey;
+      appliedKey = request.improvementKey;
+      projectId.value = request.projectId;
+    } finally {
+      applyingLink = false;
+    }
+    if (!(await loadPage(undefined)) || !isCurrent()) return;
+    const current = page.value?.improvements.find(
+      (improvement) =>
+        improvement.projectId === request.projectId &&
+        improvement.improvementKey === request.improvementKey
+    );
+    if (current) openDetail(current);
+    else
+      errorMessages.value = [
+        "リンク先の改善課題が見つかりません。Projectと課題キーを確認してください。",
+      ];
+  };
   /** 状態の再取得後だけ一覧も更新し、通常の閲覧取消でAPIを増やさない。 */
   const closeDetail = (): void => {
     if (isEditorBusy.value) return;
@@ -450,6 +509,7 @@ export const useImprovementPage = () => {
   watch(
     [projectId, statusFilter, productFilter],
     () => {
+      if (applyingLink) return;
       clearList();
       errorMessages.value = [];
       void loadPage(undefined);
@@ -478,8 +538,22 @@ export const useImprovementPage = () => {
     },
     { flush: "sync" }
   );
-  onMounted(() => {
-    void loadProjects();
+  watch(
+    () => {
+      const request = readLinkRequest();
+      return request.kind === "target"
+        ? `${request.projectId}:${request.improvementKey}`
+        : request.kind;
+    },
+    () => void openLinkRequest(readLinkRequest()),
+    { flush: "sync" }
+  );
+  onMounted(async () => {
+    const isCurrent = linkRequests.begin();
+    await loadProjects();
+    if (!isCurrent() || !hasLoadedProjects.value) return;
+    const request = readLinkRequest();
+    if (request.kind !== "none") await openLinkRequest(request);
   });
   onScopeDispose(() => {
     disposed = true;

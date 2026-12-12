@@ -847,6 +847,14 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 DB fixtureは各実DB journeyが依存する`auth-setup-<fixture>`だけが準備する。認証testのtagとprojectのmetadataを対応させ、改善課題・AI作業・公開画面のprojectはDB setupへ依存させない。global setupは認証fileとrun専用の非公開準備記録だけを初期化する。SQL実行前に対象を記録し、global teardownは部分失敗した対象を含め、今回準備を開始したfixtureだけを回収する。回収失敗でも残りとCookie fileを処理し、失敗対象の記録を残す。合成APIのprojectは除外環境変数なしでもDBを呼ばず、`E2E_SKIP_DATABASE_FIXTURE=true`によるSQL非実行の指定も引き続き使える。fixtureのSQLと通常Task・人実績の処理は変更しない。
 
+### 改善課題の直接リンク
+
+`/improvements?projectId=1&improvementKey=WMQ-ONE`のように、Projectと完全一致の課題キーだけで詳細を開ける。詳細の「この課題へのリンク」は同じアプリ内の識別子付きURLを別タブで開く。本文・根拠・権限はURLへ含めない。リンク指定のない通常入口はProjectを自動選択しない。
+
+URLを`improvementLink`で検証し、`useImprovementPage`が参照可能Projectを確認した後だけ全状態・全製品の完全一致検索を行う。キー不在・不正/重複query・参照不可Project・対象なしは固定案内へ変換する。URL変更/解除、手動条件変更、認証変更、画面破棄で旧応答を失効させ、同じ識別子の通知では再取得しない。初期Project取得中のURL変更も古い初期表示へ戻さない。
+
+Task作成、対応状況、製品分類、人実績をリンクの閲覧から変更しない。Nuxt UI MCP Linkの`to`/`target`を照合し、標準Buttonのリンク操作を利用する。実DBの課題記録と、合成APIによる直接リンク・390px・旧応答のbrowser検証は区別する。
+
 ### 改善課題の対象製品
 
 一覧・詳細の製品名と選択肢はProjectのDB製品マスターから取得し、対象製品・状態・キー・cursorを検索条件として扱う。分類は現在の一覧metadataを使い、旧Backendの欠落は「未記録」として編集・製品filterを許可しない。接続先が製品条件に未対応になった場合は全製品へ戻し、条件が無視された結果を絞り込み済みとして表示しない。件名やProjectから製品を推測しない。Task下書きには記録された対象製品だけを元の出所に追加し、未記録の既存下書き本文は維持する。
