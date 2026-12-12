@@ -13,6 +13,8 @@ export interface ImprovementRecordInput {
   title: string;
   detail: string;
   evidence: string;
+  /** 新規課題と同時に保存する有効製品。省略は製品指定なし。 */
+  productKey?: ImprovementProductKey;
 }
 
 /** 同じ内容の再試行で変更しないcommandを持つ、既存の登録API契約。 */

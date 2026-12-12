@@ -3,6 +3,7 @@ import type {
   ImprovementStatusInput,
   ImprovementRecordInput,
 } from "@/features/improvement/types/improvement";
+import { isProductKey } from "@/features/product/utils/product";
 
 /** Backendの改善課題キーと同じ入力上限。 */
 export const IMPROVEMENT_KEY_MAX_LENGTH = 64;
@@ -24,7 +25,7 @@ const KIND_LABELS = { BUG: "不具合", FEATURE: "機能要望", PROCESS: "運�
 const isRequiredText = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.length <= limit;
 
-/** Backendが必須とするキー・分類・空白でない本文と、UTF-16文字数を検査する。 */
+/** 必須項目とUTF-16文字数の上限、指定時の製品コード形式を検査する。 */
 export const isValidImprovementRecordInput = (value: unknown): value is ImprovementRecordInput => {
   if (typeof value !== "object" || value === null) return false;
   const input = value as Record<string, unknown>;
@@ -36,7 +37,8 @@ export const isValidImprovementRecordInput = (value: unknown): value is Improvem
     Object.hasOwn(KIND_LABELS, input.kind) &&
     isRequiredText(input.title, IMPROVEMENT_TITLE_MAX_LENGTH) &&
     isRequiredText(input.detail, IMPROVEMENT_TEXT_MAX_LENGTH) &&
-    isRequiredText(input.evidence, IMPROVEMENT_TEXT_MAX_LENGTH)
+    isRequiredText(input.evidence, IMPROVEMENT_TEXT_MAX_LENGTH) &&
+    (input.productKey === undefined || isProductKey(input.productKey))
   );
 };
 

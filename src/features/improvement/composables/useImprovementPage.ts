@@ -44,7 +44,7 @@ import { createLatestRequestTracker } from "@/shared/utils/latestRequest";
 /** Backendの100件上限以下に制限した一回の表示件数。 */
 const PAGE_SIZE = 20;
 /**
- * 参照可能なProjectの改善課題を検索・cursor移動し、対応状態の更新とTask下書きを準備する。
+ * 参照可能なProjectの改善課題を製品付きで記録・検索し、対応状態の更新とTask下書きを準備する。
  * 認証・Project・条件変更と破棄で古い応答を失効させる。定期polling・Task/課題の自動登録は行わない。
  * @param readLinkRequest 検証済みの現在URL識別子。省略時はProjectの自動選択を行わない。
  */
@@ -89,6 +89,11 @@ export const useImprovementPage = (
   const page = ref<ImprovementPage | null>(null);
   const selectedImprovement = ref<Improvement | null>(null);
   const productCatalog = computed(() => page.value?.productCatalog);
+  const creationInitialProductKey = computed(() =>
+    productCatalog.value && canAssignProduct(productFilter.value, productCatalog.value.products)
+      ? productFilter.value
+      : UNASSIGNED_PRODUCT
+  );
   const canFilterProducts = computed(
     () => page.value?.productKeysByImprovementId !== undefined && productCatalog.value !== undefined
   );
@@ -465,6 +470,7 @@ export const useImprovementPage = (
       !isCreationOpen.value ||
       isCreating.value ||
       acceptedCreation.value ||
+      isLoading.value ||
       !submission ||
       submission.projectId !== projectId.value ||
       submission.editorKey !== creationKey.value
@@ -476,8 +482,27 @@ export const useImprovementPage = (
       ];
       return;
     }
+    const productKey = submission.productKey;
+    if (
+      productKey !== undefined &&
+      productKey !== UNASSIGNED_PRODUCT &&
+      (productCatalog.value === undefined ||
+        !canAssignProduct(productKey, productCatalog.value.products))
+    ) {
+      creationErrorMessages.value = [
+        "対象製品を選び直してください。製品一覧を更新して現在の有効な製品を確認できます。",
+      ];
+      return;
+    }
     const { improvementKey, kind, title, detail, evidence } = submission;
-    const input = { improvementKey, kind, title, detail, evidence };
+    const input = {
+      improvementKey,
+      kind,
+      title,
+      detail,
+      evidence,
+      ...(productKey !== undefined && productKey !== UNASSIGNED_PRODUCT ? { productKey } : {}),
+    };
     const fingerprint = JSON.stringify({ projectId: submission.projectId, ...input });
     if (creationCommand?.fingerprint !== fingerprint)
       creationCommand = {
@@ -508,7 +533,9 @@ export const useImprovementPage = (
         creationErrorMessages.value = [
           error instanceof ImprovementApiError && error.status === 409
             ? "同じ課題キーが登録されています。課題キーを確認するか、そのキーで検索してください。"
-            : "改善課題を記録できませんでした。同じ内容で再試行できます。",
+            : error instanceof ImprovementApiError && error.status === 400
+              ? "入力内容と対象製品を確認してください。製品の状態が変わった場合は「製品一覧を更新」してください。"
+              : "改善課題を記録できませんでした。同じ内容で再試行できます。",
         ];
     } finally {
       if (isCurrent()) isCreating.value = false;
@@ -729,6 +756,7 @@ export const useImprovementPage = (
     creation: {
       canOpen: canCreate,
       project: creationProject,
+      initialProductKey: creationInitialProductKey,
       isOpen: isCreationOpen,
       isBusy: isCreating,
       key: creationKey,

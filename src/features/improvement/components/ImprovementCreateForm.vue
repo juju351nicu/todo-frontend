@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import type { ProjectProduct } from "@/features/product/types/product";
+import { canAssignProduct, UNASSIGNED_PRODUCT } from "@/features/product/utils/product";
 import type { ImprovementRecordSubmission } from "@/features/improvement/types/improvement";
 import {
   getImprovementKindLabel,
@@ -18,6 +21,9 @@ const props = defineProps<{
   canWrite: boolean;
   isBusy: boolean;
   errorMessages: string[];
+  /** 登録先の現在の製品。未取得なら製品指定なしだけを選べる。 */
+  products?: readonly ProjectProduct[];
+  initialProductKey?: string;
 }>();
 const emit = defineEmits<{
   save: [submission: ImprovementRecordSubmission];
@@ -27,6 +33,16 @@ const kinds = ["BUG", "FEATURE", "PROCESS"].map((value) => ({
   value,
   label: getImprovementKindLabel(value),
 }));
+const productOptions = computed(() => [
+  { value: UNASSIGNED_PRODUCT, label: "未分類" },
+  ...(props.products ?? [])
+    .filter((product) => product.active)
+    .map((product) => ({ value: product.productKey, label: product.displayName })),
+]);
+const initialProductKey = computed(() => {
+  const requested = props.initialProductKey ?? UNASSIGNED_PRODUCT;
+  return canAssignProduct(requested, props.products ?? []) ? requested : UNASSIGNED_PRODUCT;
+});
 const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementRecordSubmission>({
   initialForm: {
     projectId: 0,
@@ -36,7 +52,9 @@ const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementRe
     title: "",
     detail: "",
     evidence: "",
+    productKey: UNASSIGNED_PRODUCT,
   },
+  // 製品の再取得では本文や選択を初期化せず、保存可否だけを現在の一覧で再検査する。
   syncSources: [() => props.projectId, () => props.editorKey],
   buildForm: () => ({
     projectId: props.projectId,
@@ -46,12 +64,23 @@ const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementRe
     title: "",
     detail: "",
     evidence: "",
+    productKey: initialProductKey.value,
   }),
   isBusy: () => props.isBusy,
-  canSubmit: (input) => props.canWrite && isValidImprovementRecordInput(input),
-  onSave: (input) => emit("save", input),
+  canSubmit: (input) =>
+    props.canWrite &&
+    isValidImprovementRecordInput(input) &&
+    canAssignProduct(input.productKey ?? UNASSIGNED_PRODUCT, props.products ?? []),
+  onSave: ({ productKey, ...input }) =>
+    emit(
+      "save",
+      productKey && productKey !== UNASSIGNED_PRODUCT ? { ...input, productKey } : input
+    ),
   onClose: () => emit("cancel"),
 });
+const isProductUnavailable = computed(
+  () => !canAssignProduct(form.value.productKey ?? UNASSIGNED_PRODUCT, props.products ?? [])
+);
 </script>
 
 <template>
@@ -59,6 +88,20 @@ const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementRe
     <StatusAlert v-if="errorMessages.length" type="error">
       <p v-for="message in errorMessages" :key="message">{{ message }}</p>
     </StatusAlert>
+    <StatusAlert v-if="isProductUnavailable" type="warning">
+      選択した製品は利用できなくなりました。記録する製品を選び直してください。
+    </StatusAlert>
+    <UFormField
+      label="記録する製品"
+      description="対象が決まっていない場合は「未分類」のまま記録できます。"
+    >
+      <USelect
+        v-model="form.productKey"
+        :items="productOptions"
+        :disabled="isBusy || !canWrite"
+        class="w-full"
+      />
+    </UFormField>
     <UFormField label="課題の種類" required>
       <USelect v-model="form.kind" :items="kinds" :disabled="isBusy || !canWrite" class="w-full" />
     </UFormField>

@@ -176,7 +176,21 @@ const mockApplication = async (
         return;
       }
       if (!receipt) {
-        const { commandKey: _commandKey, ...input } = payload;
+        const { commandKey: _commandKey, productKey: _productKey, ...input } = payload;
+        if (
+          _productKey !== undefined &&
+          _productKey !== "UNASSIGNED" &&
+          !masterProducts.some((product) => product.productKey === _productKey && product.active)
+        ) {
+          await route.fulfill({
+            status: 400,
+            headers,
+            json: { message: "private product validation detail" },
+          });
+          return;
+        }
+        if (_productKey !== undefined || currentProductKey !== undefined)
+          currentProductKey = typeof _productKey === "string" ? _productKey : "UNASSIGNED";
         currentIssue = {
           ...ISSUE,
           ...input,
@@ -388,7 +402,9 @@ const mockApplication = async (
                 ...(currentProductKey === undefined
                   ? {}
                   : {
-                      productKeysByImprovementId: { 10: currentProductKey },
+                      productKeysByImprovementId: {
+                        [currentIssue.improvementId]: currentProductKey,
+                      },
                       productUpdatableImprovementIds: url.pathname.includes("/projects/4/")
                         ? []
                         : initialStatusUpdatableIds,
@@ -457,6 +473,11 @@ const mockApplication = async (
     },
     rejectNextRead: (status: number) => {
       rejectRead = status;
+    },
+    setMasterProductActive: (productKey: string, active: boolean) => {
+      masterProducts = masterProducts.map((product) =>
+        product.productKey === productKey ? { ...product, active } : product
+      );
     },
     setProduct: (productKey: string, version: number) => {
       currentProductKey = productKey;
@@ -1610,4 +1631,170 @@ test("新規記録: 作成permissionがあってもarchive済みProjectへ記録
   await expect(page.getByRole("button", { name: "改善課題を記録", exact: true })).toHaveCount(0);
   expect(fixture.recordRequests).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
+});
+
+/** 新規登録の製品だけを選択し、既存課題の製品変更とは区別する。 */
+const selectRecordProduct = async (page: Page, label: string) => {
+  const dialog = page.getByRole("dialog", { name: "改善課題を記録", exact: true });
+  await dialog.getByRole("combobox", { name: "記録する製品", exact: true }).click();
+  await page.getByRole("option", { name: label, exact: true }).click();
+};
+
+test("新規製品: 390pxで製品と本文を一回保存し後付けの製品変更を送らない", async ({
+  page,
+}, info) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+    [],
+    "UNASSIGNED"
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  await selectRecordProduct(page, "Optimus EDI");
+  await dialog.screenshot({ path: info.outputPath("record-product-mobile.png") });
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "対象製品: Optimus EDI"
+  );
+  expect(fixture.recordRequests).toHaveLength(1);
+  expect(fixture.recordRequests[0]).toMatchObject({
+    productKey: "OPTIMUS_EDI",
+    title: "画面から気付いた不便",
+  });
+  expect([...fixture.recordReceipts.values()][0].accepted.version).toBe(0);
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("新規製品: 有効な製品フィルターを初期選択して別の製品へ変更できる", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+    [],
+    "UNASSIGNED"
+  );
+  await page.goto("/improvements");
+  await openProject(page);
+  await page.getByRole("combobox", { name: "対象製品", exact: true }).click();
+  await page.getByRole("option", { name: "Optimus Main", exact: true }).click();
+  const dialog = await openRecordForm(page);
+  await expect(dialog.getByRole("combobox", { name: "記録する製品", exact: true })).toHaveText(
+    "Optimus Main"
+  );
+  await selectRecordProduct(page, "Work Management");
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "対象製品: Work Management"
+  );
+  expect(fixture.recordRequests[0].productKey).toBe("WORK_MANAGEMENT");
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("新規製品: 一覧更新で無効になった選択を拒否し本文を残して選び直せる", async ({ page }) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+    [],
+    "UNASSIGNED"
+  );
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  await selectRecordProduct(page, "Optimus EDI");
+  fixture.setMasterProductActive("OPTIMUS_EDI", false);
+  await dialog.getByRole("button", { name: "製品一覧を更新", exact: true }).click();
+  await expect(
+    dialog.getByText("選択した製品は利用できなくなりました。記録する製品を選び直してください。", {
+      exact: true,
+    })
+  ).toBeVisible();
+  await expect(dialog.getByLabel("件名", { exact: true })).toHaveValue("画面から気付いた不便");
+  await expect(dialog.getByRole("button", { name: "改善課題を保存", exact: true })).toBeDisabled();
+  expect(fixture.recordRequests).toEqual([]);
+  await selectRecordProduct(page, "未分類");
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "対象製品: 未分類"
+  );
+  expect(fixture.recordRequests).toHaveLength(1);
+  expect(fixture.recordRequests[0]).not.toHaveProperty("productKey");
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("新規製品: 応答喪失の同じ要求を再送しても後日変更した現在の製品を戻さない", async ({
+  page,
+}) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+    [],
+    "UNASSIGNED"
+  );
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  await selectRecordProduct(page, "Optimus EDI");
+  fixture.loseNextRecordReply();
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(
+    dialog.getByText("改善課題を記録できませんでした。同じ内容で再試行できます。", { exact: true })
+  ).toBeVisible();
+  fixture.setProduct("WORK_MANAGEMENT", 7);
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "対象製品: Work Management"
+  );
+  expect(fixture.recordRequests).toHaveLength(2);
+  expect(fixture.recordRequests[1]).toEqual(fixture.recordRequests[0]);
+  expect(fixture.recordReceipts.size).toBe(1);
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("新規製品: 保存時に無効化された製品の400では本文を保ち一覧更新から再試行できる", async ({
+  page,
+}) => {
+  const fixture = await mockApplication(
+    page,
+    ["TASK_READ", "PROJECT_READ", "TASK_CREATE"],
+    [],
+    "UNASSIGNED"
+  );
+  await page.goto("/improvements");
+  await openProject(page);
+  const dialog = await openRecordForm(page);
+  await selectRecordProduct(page, "Optimus EDI");
+  fixture.setMasterProductActive("OPTIMUS_EDI", false);
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(
+    dialog.getByText(
+      "入力内容と対象製品を確認してください。製品の状態が変わった場合は「製品一覧を更新」してください。",
+      { exact: true }
+    )
+  ).toBeVisible();
+  expect(fixture.recordReceipts.size).toBe(0);
+  await dialog.getByRole("button", { name: "製品一覧を更新", exact: true }).click();
+  await expect(dialog.getByLabel("件名", { exact: true })).toHaveValue("画面から気付いた不便");
+  await selectRecordProduct(page, "Work Management");
+  await dialog.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "改善課題の詳細", exact: true })).toContainText(
+    "対象製品: Work Management"
+  );
+  expect(fixture.recordRequests).toHaveLength(2);
+  expect(fixture.recordReceipts.size).toBe(1);
+  expect(fixture.recordRequests[1].commandKey).not.toBe(fixture.recordRequests[0].commandKey);
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
 });

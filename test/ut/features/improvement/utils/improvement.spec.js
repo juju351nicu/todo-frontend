@@ -158,3 +158,27 @@ describe("改善課題の登録入力契約", () => {
     expect(isValidImprovementRecordInput(input)).toBe(false);
   });
 });
+
+describe("新規課題の任意製品コード", () => {
+  it.each([
+    [undefined, true],
+    ["OPTIMUS_EDI", true],
+    ["UNASSIGNED", true],
+    [null, false],
+    [1, false],
+    ["", false],
+    ["lower", false],
+    ["A".repeat(65), false],
+  ])("%sの形式を検査しnullや別型を暗黙変換しない", (productKey, expected) => {
+    expect(
+      isValidImprovementRecordInput({
+        improvementKey: "ISSUE-ONE",
+        kind: "BUG",
+        title: "件名",
+        detail: "現象",
+        evidence: "根拠",
+        productKey,
+      })
+    ).toBe(expected);
+  });
+});

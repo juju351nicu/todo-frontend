@@ -219,6 +219,15 @@ const statuses = [
       <template #body>
         <div v-if="creation.project.value" class="space-y-4">
           <p>登録先: {{ creation.project.value.name }}</p>
+          <UButton
+            v-if="!creation.accepted.value"
+            color="neutral"
+            variant="outline"
+            :loading="isLoading"
+            :disabled="creation.isBusy.value"
+            @click="reloadProducts"
+            >製品一覧を更新</UButton
+          >
           <template v-if="creation.accepted.value">
             <StatusAlert :type="creation.isBusy.value ? 'info' : 'warning'">
               <p v-if="creation.isBusy.value">登録した課題の現在の内容を確認しています。</p>
@@ -247,8 +256,10 @@ const statuses = [
             :key="creation.key.value"
             :project-id="creation.project.value.projectId"
             :editor-key="creation.key.value"
-            :can-write="creation.canOpen.value"
+            :can-write="creation.canOpen.value && !isLoading"
             :is-busy="creation.isBusy.value"
+            :products="productCatalog?.products"
+            :initial-product-key="creation.initialProductKey.value"
             :error-messages="creation.errorMessages.value"
             @save="creation.save"
             @cancel="creation.cancel"

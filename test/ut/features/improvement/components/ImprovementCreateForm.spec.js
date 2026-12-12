@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { productCatalog } from "../../product/fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import ImprovementCreateForm from "@/features/improvement/components/ImprovementCreateForm.vue";
 import { mountWithUi } from "../../../support/mountWithUi";
@@ -92,5 +93,56 @@ describe("改善課題の新規登録入力", () => {
     await wrapper.setProps({ isBusy: false });
     await cancel.trigger("click");
     expect(wrapper.emitted("cancel")).toEqual([[]]);
+  });
+});
+
+const productSelect = (wrapper) =>
+  wrapper
+    .findAllComponents({ name: "Select" })
+    .find((select) => select.props("items").some((item) => item.value === "UNASSIGNED"));
+describe("新規課題の製品選択", () => {
+  it("有効なフィルター製品を初期選択し、本文と同じ保存通知へ含める", async () => {
+    const products = productCatalog().products;
+    products.find((product) => product.productKey === "WORK_TOOLS").active = false;
+    const wrapper = mountForm({ products, initialProductKey: "OPTIMUS_EDI" });
+    expect(productSelect(wrapper).props("modelValue")).toBe("OPTIMUS_EDI");
+    expect(
+      productSelect(wrapper)
+        .props("items")
+        .some((item) => item.value === "WORK_TOOLS")
+    ).toBe(false);
+    await fill(wrapper);
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.emitted("save")[0][0]).toMatchObject({
+      productKey: "OPTIMUS_EDI",
+      title: "不便な操作",
+    });
+  });
+  it("選択中に無効化されても本文を保ち、製品を選び直すまで保存しない", async () => {
+    const products = productCatalog().products;
+    const wrapper = mountForm({ products, initialProductKey: "OPTIMUS_EDI" });
+    await fill(wrapper);
+    await wrapper.setProps({
+      products: products.map((product) => ({
+        ...product,
+        active: product.productKey !== "OPTIMUS_EDI",
+      })),
+    });
+    expect(wrapper.findAll('input[type="text"]')[0].element.value).toBe("不便な操作");
+    expect(wrapper.text()).toContain("選択した製品は利用できなくなりました");
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.emitted("save")).toBeUndefined();
+    productSelect(wrapper).vm.$emit("update:modelValue", "UNASSIGNED");
+    await wrapper.vm.$nextTick();
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.emitted("save")[0][0].title).toBe("不便な操作");
+    expect(wrapper.emitted("save")[0][0]).not.toHaveProperty("productKey");
+  });
+  it("無効な初期製品や未取得の一覧を推測せず製品指定なしから始める", async () => {
+    const wrapper = mountForm({ initialProductKey: "UNKNOWN" });
+    expect(productSelect(wrapper).props("modelValue")).toBe("UNASSIGNED");
+    expect(productSelect(wrapper).props("items")).toEqual([
+      { value: "UNASSIGNED", label: "未分類" },
+    ]);
   });
 });

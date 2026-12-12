@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { productCatalog } from "../../product/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { effectScope } from "vue";
 import { flushPromises } from "@vue/test-utils";
@@ -286,5 +287,97 @@ describe("改善課題の画面からの新規記録", () => {
     expect(state.selectedImprovement.value).toBeNull();
     expect(state.creation.isOpen.value).toBe(false);
     expect(state.creation.accepted.value).toBeNull();
+  });
+});
+
+const catalogPage = (rows = []) => ({
+  ...currentPage(rows),
+  productCatalog: productCatalog(),
+  productKeysByImprovementId: {},
+});
+describe("課題登録と現在の製品の同時保存", () => {
+  it("有効な製品だけを本文に含め、入力期間の識別子をAPIへ渡さない", async () => {
+    mocks.getImprovements.mockResolvedValue(catalogPage());
+    const state = await setupPage();
+    state.creation.open();
+    mocks.getImprovements.mockResolvedValue({
+      ...catalogPage([issue]),
+      productKeysByImprovementId: { 40: "OPTIMUS_EDI" },
+    });
+    await state.creation.save(submission(state, { productKey: "OPTIMUS_EDI" }));
+    expect(mocks.record).toHaveBeenCalledExactlyOnceWith(1, {
+      improvementKey: "UI-ONE",
+      kind: "BUG",
+      title: "課題",
+      detail: "現象",
+      evidence: "根拠",
+      productKey: "OPTIMUS_EDI",
+      commandKey: expect.any(String),
+    });
+    expect(state.getProductLabel(state.selectedImprovement.value.improvementId)).toBe(
+      "Optimus EDI"
+    );
+  });
+  it("現在の有効製品フィルターだけを登録時の初期選択にする", async () => {
+    mocks.getImprovements.mockResolvedValue(catalogPage());
+    const state = await setupPage();
+    state.productFilter.value = "OPTIMUS_EDI";
+    await flushPromises();
+    expect(state.creation.initialProductKey.value).toBe("OPTIMUS_EDI");
+    state.page.value.productCatalog.products.find(
+      (product) => product.productKey === "OPTIMUS_EDI"
+    ).active = false;
+    expect(state.creation.initialProductKey.value).toBe("UNASSIGNED");
+  });
+  it.each(["UNKNOWN", "OPTIMUS_EDI"])(
+    "未取得の製品(%s)を指定した通知を保存しない",
+    async (productKey) => {
+      const state = await setupPage();
+      state.creation.open();
+      await state.creation.save(submission(state, { productKey }));
+      expect(mocks.record).not.toHaveBeenCalled();
+      expect(state.creation.errorMessages.value.join()).toContain("対象製品");
+    }
+  );
+  it("一覧の更新中は保存せず、更新後に無効となった製品も拒否する", async () => {
+    mocks.getImprovements.mockResolvedValue(catalogPage());
+    const state = await setupPage();
+    state.creation.open();
+    const pending = deferred();
+    mocks.getImprovements.mockReturnValueOnce(pending.promise);
+    const refreshing = state.reloadProducts();
+    await state.creation.save(submission(state, { productKey: "OPTIMUS_EDI" }));
+    expect(mocks.record).not.toHaveBeenCalled();
+    const loaded = catalogPage();
+    loaded.productCatalog.products.find((product) => product.productKey === "OPTIMUS_EDI").active =
+      false;
+    pending.resolve(loaded);
+    await refreshing;
+    expect(state.creation.isOpen.value).toBe(true);
+    await state.creation.save(submission(state, { productKey: "OPTIMUS_EDI" }));
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
+  it("同一製品の再送は同じcommandで、製品の変更時だけ新commandへ切り替える", async () => {
+    mocks.getImprovements.mockResolvedValue(catalogPage());
+    const state = await setupPage();
+    state.creation.open();
+    mocks.record.mockRejectedValue(new TypeError("network"));
+    await state.creation.save(submission(state, { productKey: "OPTIMUS_EDI" }));
+    await state.creation.save(submission(state, { productKey: "OPTIMUS_EDI" }));
+    expect(mocks.record.mock.calls[1]).toEqual(mocks.record.mock.calls[0]);
+    await state.creation.save(submission(state, { productKey: "OPTIMUS_MAIN" }));
+    expect(mocks.record.mock.calls[2][1].commandKey).not.toBe(
+      mocks.record.mock.calls[0][1].commandKey
+    );
+    expect(mocks.record.mock.calls[2][1].productKey).toBe("OPTIMUS_MAIN");
+  });
+  it("製品指定なしでは既存の登録本文を保ち、400では再取得の操作を案内する", async () => {
+    const state = await setupPage();
+    state.creation.open();
+    mocks.record.mockRejectedValue(new ImprovementApiError(400, null));
+    await state.creation.save(submission(state, { productKey: "UNASSIGNED" }));
+    expect(mocks.record.mock.calls[0][1]).not.toHaveProperty("productKey");
+    expect(state.creation.errorMessages.value.join()).toContain("製品一覧を更新");
+    expect(state.creation.isOpen.value).toBe(true);
   });
 });
