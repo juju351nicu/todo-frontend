@@ -189,6 +189,7 @@ const mockApplication = async (
     artifactText?: string;
     score?: "saved" | "zero" | "full" | "invalid";
     importDiagnostics?: boolean;
+    importComparison?: boolean;
     latestMeasurements?: "saved" | "empty" | "invalid";
   } = {}
 ) => {
@@ -349,6 +350,23 @@ const mockApplication = async (
           scoreBreakdown: null,
           importDiagnostics: savedImportDiagnosticsFixture(),
         };
+        if (options.importComparison) {
+          const baselineDiagnostics = savedImportDiagnosticsFixture();
+          baselineDiagnostics[0]!.valueModules.push("vuetify/directives/ripple");
+          payload.progressMeasurements = payload.progressMeasurements.map((measurement) => ({
+            ...measurement,
+            importDiagnostics: baselineDiagnostics,
+          }));
+          latest.importDiagnostics[0]!.head = "c".repeat(40);
+          latest.importDiagnostics[0]!.typeModules = [];
+          latest.importDiagnostics[0]!.styleModules.push(
+            "vuetify/lib/components/VOverlay/VOverlay.css"
+          );
+          latest.importDiagnostics[1]!.head = "d".repeat(40);
+          latest.importDiagnostics[1]!.valueModules.push("vuetify/directives/ripple");
+          latest.previousProgressPercent = payload.progressMeasurements[0]!.progressPercent;
+          latest.progressPercent = payload.progressMeasurements[0]!.progressPercent;
+        }
         body = {
           ...payload,
           serverTime: "2026-11-28T14:02:00Z",
@@ -1335,4 +1353,75 @@ test("AI記録からの改善課題下書きを取り消しても登録しない
   await expect(page.getByRole("textbox", { name: /^件名/ })).toHaveValue("");
   expect(fixture.createdImprovements).toEqual([]);
   expect(fixture.created).toEqual([]);
+});
+
+for (const width of [1280, 390]) {
+  test(`二計測のimport宣言を採点外で比較し再取得で選択を戻す ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const fixture = await mockApplication(page, {
+      report: true,
+      importDiagnostics: true,
+      latestMeasurements: "saved",
+      importComparison: true,
+    });
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith("/api/"))
+        requests.push(request.method() + " " + new URL(request.url()).pathname);
+    });
+    await page.goto("/agent-work");
+    const comparison = page.getByRole("region", { name: "採点外のimport宣言比較", exact: true });
+    await expect(comparison.getByText("表示中の計測 #263 → #264", { exact: true })).toBeVisible();
+    const main = comparison.getByRole("region", { name: "Optimus Mainの宣言差分", exact: true });
+    await expect(
+      main.getByText("HEAD " + "a".repeat(40) + " → " + "c".repeat(40), { exact: true })
+    ).toBeVisible();
+    const trigger = main.getByRole("button", { name: "値形式の宣言先 2件 → 1件", exact: true });
+    const count = requests.length;
+    await trigger.focus();
+    await trigger.press("Enter");
+    await expect(
+      main.getByRole("list", { name: "値形式の宣言先の削除", exact: true })
+    ).toContainText("vuetify/directives/ripple");
+    await expect(
+      main.getByRole("button", { name: "明示type指定の宣言先 1件 → 0件", exact: true })
+    ).toBeVisible();
+    await main
+      .getByRole("button", { name: "scriptのスタイル宣言先 1件 → 2件", exact: true })
+      .click();
+    await expect(
+      main.getByRole("list", { name: "scriptのスタイル宣言先の追加", exact: true })
+    ).toContainText("VOverlay.css");
+    await comparison.getByRole("combobox", { name: "比較後の計測", exact: true }).click();
+    await page.getByRole("option", { name: /計測 #263/ }).click();
+    await expect(
+      comparison.getByText("異なる二計測を受理IDの古い順に選択してください。", { exact: true })
+    ).toBeVisible();
+    expect(requests.length).toBe(count);
+    await page.getByRole("button", { name: "レポートを更新", exact: true }).click();
+    await expect(comparison.getByText("表示中の計測 #263 → #264", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "対象Taskの最新正式計測", exact: true })
+    ).toContainText("60.77% → 60.77%");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.createdImprovements).toEqual([]);
+  });
+}
+
+test("二計測の診断欠落を削除0件として表示しない", async ({ page }) => {
+  await mockApplication(page, { report: true, latestMeasurements: "saved" });
+  await page.goto("/agent-work");
+  const comparison = page.getByRole("region", { name: "採点外のimport宣言比較", exact: true });
+  await expect(
+    comparison.getByText(
+      "選択した計測の診断は未記録、未対応、または不整合です。0件とは区別します。",
+      { exact: true }
+    )
+  ).toBeVisible();
+  await expect(
+    comparison.getByRole("region", { name: "Optimus Mainの宣言差分", exact: true })
+  ).toHaveCount(0);
 });

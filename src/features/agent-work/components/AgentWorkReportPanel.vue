@@ -15,6 +15,7 @@ import {
 } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
 import AgentWorkProgressMeasurements from "@/features/agent-work/components/AgentWorkProgressMeasurements.vue";
+import AgentWorkImportComparison from "@/features/agent-work/components/AgentWorkImportComparison.vue";
 
 const emit = defineEmits<{
   openRecords: [session: AgentWorkSession];
@@ -238,6 +239,10 @@ const { canRead, dateFrom, dateTo, report, isLoading, errorMessages, load } = us
         </p>
         <p v-else class="text-sm text-muted">対象Taskの最新正式計測はありません。</p>
       </section>
+      <AgentWorkImportComparison
+        :measurements="report.progressMeasurements"
+        :latest-measurements="report.latestTaskMeasurements"
+      />
     </template>
   </section>
 </template>

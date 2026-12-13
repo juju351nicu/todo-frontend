@@ -838,6 +838,9 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 正式計測の任意`importDiagnostics`は、API境界の`normalizeImportDiagnostics`で二repository・完全HEAD・分類・上限を検証する。Task実行比較とAI作業レポートは共通の`ProgressImportDiagnostics`を使い、固定HEADの値形式・明示type指定・scriptのstyle宣言先を折り畳みで参照する。静的宣言を実行時使用や得点へ変換しない。診断省略・不正・未対応は未記録、明示された空listだけを0件とする。展開で通信・Task保存を行わず、採点値と旧Responseの欠落を保持する。保存契約は[静的import宣言診断](../../todo-backend/docs/progress-measurement-design.md#任意の静的import宣言診断)を参照する。
 
 
+`AgentWorkImportComparison`は同じ応答内の区間内/最新collectionを同Project/Task/schemaでまとめ、明示した二計測の値・type・style宣言先の追加/削除と固定HEADを比較する。表示範囲の最古/最新を初期候補にし、全履歴の直前計測とは呼ばない。診断欠落/不整合・解析版相違・同ID矛盾を0件へ補完せず、異なるTaskや受理IDの逆順を比較しない。応答差替えでは選択を初期化し、本文はtextで表示する。展開や選択による追加通信・Task更新・永続化は行わず、静的宣言数を正式率・実行時利用・工数・改善件数へ換算しない。
+
+
 ### 製品ごとの区間一覧
 
 製品別レポートの「この製品の区間一覧を見る」は、下の区間一覧へ保存codeの完全一致条件を設定し、結果見出しへfocusを移す。未分類はnullのcode、全製品は選択なしとして区別する。状態filterは維持し、レポートの開始日範囲は一覧へ適用しない。対象製品・期間の違いと解除を一覧へ表示する。
