@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { ROUTE_NAMES } from "@/app/router/routeNames";
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
 import EvidenceText from "@/shared/components/EvidenceText.vue";
 import type {
   AgentWorkProductSelection,
   AgentWorkSession,
 } from "@/features/agent-work/types/agentWork";
-import { ROUTE_NAMES } from "@/app/router/routeNames";
 import { useAgentWorkReport } from "@/features/agent-work/composables/useAgentWorkReport";
 import { buildAgentWorkActivityRows } from "@/features/agent-work/utils/agentWorkReport";
 import {
@@ -13,8 +13,7 @@ import {
   formatJstDateTime,
 } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
-import ProgressMeasurementScore from "@/shared/components/ProgressMeasurementScore.vue";
-import ProgressImportDiagnostics from "@/shared/components/ProgressImportDiagnostics.vue";
+import AgentWorkProgressMeasurements from "@/features/agent-work/components/AgentWorkProgressMeasurements.vue";
 
 const emit = defineEmits<{
   openRecords: [session: AgentWorkSession];
@@ -202,65 +201,41 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
           変更内容と検証根拠を明示した記録はありません。一般メモ・途中確認は作業記録から確認できます。
         </p>
       </UCard>
-      <div v-if="report.progressMeasurements.length" class="space-y-3">
+      <section
+        v-if="report.progressMeasurements.length"
+        aria-label="対象Task・区間内の正式計測"
+        class="space-y-3"
+      >
         <h3 class="text-lg font-semibold">対象Task・区間内の正式計測</h3>
         <p class="text-sm text-muted">
           保存済み計測の適用前後です。作業記録数から進捗率を作らず、異なるTask・schemaの率を合算しません。
         </p>
-        <div class="overflow-x-auto">
-          <table class="app-table w-full">
-            <thead>
-              <tr>
-                <th>Task・計測</th>
-                <th>正式進捗</th>
-                <th>受理時刻</th>
-                <th>採点内訳</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="measurement in report.progressMeasurements"
-                :key="measurement.measurementId"
-              >
-                <td>
-                  <RouterLink
-                    :to="{
-                      name: ROUTE_NAMES.taskBoard,
-                      params: { projectId: measurement.projectId },
-                      query: { taskId: measurement.taskId },
-                    }"
-                    class="text-primary underline"
-                    >Task #{{ measurement.taskId }}</RouterLink
-                  >
-                  <p class="mt-1 text-sm text-muted">
-                    計測 #{{ measurement.measurementId }}・{{ measurement.schemaId }}
-                  </p>
-                </td>
-                <td class="whitespace-nowrap">
-                  {{ measurement.previousProgressPercent.toFixed(2) }}% →
-                  {{ measurement.progressPercent.toFixed(2) }}%
-                </td>
-                <td class="whitespace-nowrap">{{ formatJstDateTime(measurement.recordedAt) }}</td>
-                <td>
-                  <ProgressMeasurementScore
-                    :measurement-id="measurement.measurementId"
-                    :schema-id="measurement.schemaId"
-                    :score="measurement.scoreBreakdown"
-                  />
-                  <ProgressImportDiagnostics
-                    :measurement-id="measurement.measurementId"
-                    :schema-id="measurement.schemaId"
-                    :diagnostics="measurement.importDiagnostics"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <AgentWorkProgressMeasurements
+          :measurements="report.progressMeasurements"
+          label="対象Task・区間内の正式計測"
+        />
+      </section>
       <p v-else-if="report.products.length" class="text-sm text-muted">
         対象Task・区間内の正式計測はありません。変更記録だけでは正式進捗率を更新しません。
       </p>
+      <section aria-label="対象Taskの最新正式計測" class="space-y-3">
+        <h3 class="text-lg font-semibold">対象Taskの最新正式計測</h3>
+        <p class="text-sm text-muted">
+          このレポートの対象Taskごとに、{{
+            formatJstDateTime(report.serverTime)
+          }}時点の最新の正式計測を表示します。
+          選択した区間の外で受理された計測も含みます。製品の変更件数・区間内の進捗差へ加算せず、Taskやschemaの率を合算しません。
+        </p>
+        <AgentWorkProgressMeasurements
+          v-if="report.latestTaskMeasurements?.length"
+          :measurements="report.latestTaskMeasurements"
+          label="対象Taskの最新正式計測"
+        />
+        <p v-else-if="report.latestTaskMeasurements == null" class="text-sm text-muted">
+          この接続先の最新正式計測は未取得、または未対応です。0件とは区別します。
+        </p>
+        <p v-else class="text-sm text-muted">対象Taskの最新正式計測はありません。</p>
+      </section>
     </template>
   </section>
 </template>

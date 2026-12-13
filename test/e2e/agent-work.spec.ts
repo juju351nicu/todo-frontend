@@ -188,6 +188,7 @@ const mockApplication = async (
     artifactText?: string;
     score?: "saved" | "zero" | "full" | "invalid";
     importDiagnostics?: boolean;
+    latestMeasurements?: "saved" | "empty" | "invalid";
   } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
@@ -311,6 +312,26 @@ const mockApplication = async (
           ...measurement,
           importDiagnostics: savedImportDiagnosticsFixture(),
         }));
+      }
+      if (options.latestMeasurements && options.report) {
+        const payload = body as ReturnType<typeof workReport>;
+        const latest = {
+          ...payload.progressMeasurements[0]!,
+          measurementId: 264,
+          previousProgressPercent: 87,
+          progressPercent: 88,
+          scoreBreakdown: null,
+          importDiagnostics: savedImportDiagnosticsFixture(),
+        };
+        body = {
+          ...payload,
+          latestTaskMeasurements:
+            options.latestMeasurements === "empty"
+              ? []
+              : options.latestMeasurements === "invalid"
+                ? [latest, latest]
+                : [latest],
+        };
       }
       if (options.truncated && options.report) {
         const payload = body as ReturnType<typeof workReport>;
@@ -483,6 +504,55 @@ for (const width of [1280, 390]) {
     expect(fixture.created).toEqual([]);
     await draft.getByRole("button", { name: "キャンセル", exact: true }).click();
     expect(fixture.created).toEqual([]);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`区間外の最新正式計測を区間内と分けて参照する ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const fixture = await mockApplication(page, { report: true, latestMeasurements: "saved" });
+    await page.goto("/agent-work");
+    const interval = page.getByRole("region", { name: "対象Task・区間内の正式計測", exact: true });
+    const latest = page.getByRole("region", { name: "対象Taskの最新正式計測", exact: true });
+    await expect(interval).toContainText("60.64% → 60.77%");
+    await expect(latest).toContainText("87.00% → 88.00%");
+    await expect(interval).not.toContainText("88.00%");
+    await expect(latest).toContainText("選択した区間の外で受理された計測も含みます");
+    await expect(latest.getByRole("link", { name: "Task #1125", exact: true })).toHaveAttribute(
+      "href",
+      /taskId=1125/
+    );
+    const trigger = latest.getByRole("button", { name: "計測#264のimport宣言診断", exact: true });
+    await trigger.focus();
+    await trigger.press("Enter");
+    await expect(
+      latest.getByText("vuetify/lib/composables/form.js", { exact: true })
+    ).toBeVisible();
+    await trigger.press("Space");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    expect(fixture.created).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath(`latest-task-${width}.png`),
+      animations: "disabled",
+    });
+  });
+}
+
+for (const mode of [undefined, "empty", "invalid"] as const) {
+  test(`最新計測の未対応・空・不整合を区別する ${String(mode)}`, async ({ page }) => {
+    await mockApplication(page, { report: true, latestMeasurements: mode });
+    await page.goto("/agent-work");
+    const latest = page.getByRole("region", { name: "対象Taskの最新正式計測", exact: true });
+    if (mode === "empty")
+      await expect(
+        latest.getByText("対象Taskの最新正式計測はありません。", { exact: true })
+      ).toBeVisible();
+    else await expect(latest.getByText(/未取得、または未対応/)).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "対象Task・区間内の正式計測", exact: true })
+    ).toContainText("60.77%");
   });
 }
 

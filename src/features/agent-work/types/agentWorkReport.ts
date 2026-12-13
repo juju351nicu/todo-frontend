@@ -22,7 +22,7 @@ export interface AgentWorkProductReport {
   activityMillis: Record<AgentWorkActivityCode, number>;
   unclassifiedMillis: number;
 }
-/** 対象Task・区間内で受理された正式計測。記録件数から作らずschemaも合算しない。 */
+/** 保存済み正式計測の参照。区間内と対象Taskの最新は所属collectionで区別する。 */
 export interface AgentWorkProgressReference {
   measurementId: number;
   projectId: number;
@@ -36,13 +36,15 @@ export interface AgentWorkProgressReference {
   /** 同じ計測に保存した採点対象外の静的宣言。未収集は欠落またはnull。 */
   importDiagnostics?: ProgressImportDiagnostics[] | null;
 }
-/** 日本時間の開始日で選んだ本人作業の報告。各区間の全期間を扱う。 */
+/** 日本時間の開始日で選んだ本人作業の報告。各区間全体と対象Taskの最新計測を分けて扱う。 */
 export interface AgentWorkReport {
   dateFrom: string;
   dateTo: string;
   serverTime: string;
   products: AgentWorkProductReport[];
   progressMeasurements: AgentWorkProgressReference[];
+  /** 対象Taskごとの取得時点の最新正式計測。区間内の成果へ帰属させない。旧接続・不整合は欠落またはnull。 */
+  latestTaskMeasurements?: AgentWorkProgressReference[] | null;
   recordCount: number;
   unclassifiedRecordCount: number;
   changesTruncated: boolean;

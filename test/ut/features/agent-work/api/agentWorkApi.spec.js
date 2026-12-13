@@ -11,8 +11,100 @@ import { savedImportDiagnosticsFixture } from "../../../../fixtures/importDiagno
 const mocks = vi.hoisted(() => ({ getRequest: vi.fn() }));
 vi.mock("@/shared/api/httpClient", () => ({ default: { getRequest: mocks.getRequest } }));
 
+/** 区間の外にも存在する、保存済み正式計測の参照fixture。 */
+const latestReference = () => ({
+  measurementId: 315,
+  projectId: 1,
+  taskId: 1125,
+  schemaId: "OPTIMUS_NUXT_UI_V2",
+  previousProgressPercent: 81.66,
+  progressPercent: 81.66,
+  recordedAt: "2026-12-13T10:00:00Z",
+  importDiagnostics: savedImportDiagnosticsFixture(),
+});
+
 describe("AI作業APIの読取契約", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("同Taskの区間内と最新計測を混ぜず、一回のGETで保存値と診断を参照する", async () => {
+    const latest = latestReference();
+    mocks.getRequest.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          recordCount: 47,
+          progressMeasurements: [{ measurementId: 1, progressPercent: 10 }],
+          latestTaskMeasurements: [latest],
+        }),
+        { status: 200 }
+      )
+    );
+    const result = await getAgentWorkReport("2026-12-12", "2026-12-12");
+    expect(result.recordCount).toBe(47);
+    expect(result.progressMeasurements[0].progressPercent).toBe(10);
+    expect(result.latestTaskMeasurements[0]).toMatchObject(latest);
+    expect(mocks.getRequest).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/agent-work-report?dateFrom=2026-12-12&dateTo=2026-12-12"
+    );
+  });
+  it("旧接続の未対応、収集済み空list、保存された0点と100点を区別する", async () => {
+    for (const latest of [
+      undefined,
+      [],
+      [{ ...latestReference(), progressPercent: 0, previousProgressPercent: 0 }],
+      [{ ...latestReference(), progressPercent: 100, previousProgressPercent: 100 }],
+    ]) {
+      mocks.getRequest.mockResolvedValue(
+        new Response(JSON.stringify({ latestTaskMeasurements: latest }), { status: 200 })
+      );
+      const result = await getAgentWorkReport("2026-12-12", "2026-12-12");
+      if (latest === undefined) expect(result).not.toHaveProperty("latestTaskMeasurements");
+      else if (!latest.length) expect(result.latestTaskMeasurements).toEqual([]);
+      else {
+        expect(result.latestTaskMeasurements).not.toBeNull();
+        expect(result.latestTaskMeasurements[0].progressPercent).toBe(latest[0].progressPercent);
+      }
+    }
+  });
+  it("対象Taskの上限200件を受理する", async () => {
+    const latestTaskMeasurements = Array.from({ length: 200 }, (_, index) => ({
+      ...latestReference(),
+      taskId: index + 1,
+    }));
+    mocks.getRequest.mockResolvedValue(
+      new Response(JSON.stringify({ latestTaskMeasurements }), { status: 200 })
+    );
+    expect(
+      (await getAgentWorkReport("2026-12-12", "2026-12-12")).latestTaskMeasurements
+    ).toHaveLength(200);
+  });
+  it.each([
+    null,
+    {},
+    [null],
+    [{ ...latestReference(), taskId: "1125" }],
+    [{ ...latestReference(), measurementId: 0 }],
+    [{ ...latestReference(), projectId: -1 }],
+    [{ ...latestReference(), progressPercent: 101 }],
+    [{ ...latestReference(), previousProgressPercent: null }],
+    [{ ...latestReference(), recordedAt: "invalid" }],
+    [latestReference(), latestReference()],
+    Array.from({ length: 201 }, (_, index) => ({ ...latestReference(), taskId: index + 1 })),
+  ])(
+    "不正な最新計測を区間内データへ混ぜず未取得にする (case %#)",
+    async (latestTaskMeasurements) => {
+      mocks.getRequest.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            progressMeasurements: [{ measurementId: 1, progressPercent: 10 }],
+            latestTaskMeasurements,
+          }),
+          { status: 200 }
+        )
+      );
+      const result = await getAgentWorkReport("2026-12-12", "2026-12-12");
+      expect(result.latestTaskMeasurements).toBeNull();
+      expect(result.progressMeasurements[0].progressPercent).toBe(10);
+    }
+  );
   it("補助診断を旧履歴・不正応答と区別し、保存進捗を変えない", async () => {
     const diagnostics = savedImportDiagnosticsFixture();
     const invalid = savedImportDiagnosticsFixture();

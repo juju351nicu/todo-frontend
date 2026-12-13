@@ -94,7 +94,7 @@ export const getAgentWorkRecords = async (
  * 開始日の範囲で本人の製品別変更・申告分類・正式計測を取得する。所有情報を取得・変更しない。
  * @param dateFrom 日本時間の開始日下限。yyyy-MM-dd
  * @param dateTo 開始日上限。両端を含み最大31日
- * @returns 選択した各区間全体の報告。旧分類を推測して補完しない
+ * @returns 選択した各区間全体と対象Taskの最新計測を分けた報告。旧接続の未対応を0件へ補完しない
  * @throws AgentWorkApiError 期間・認可・通信先のHTTP失敗
  */
 export const getAgentWorkReport = async (
@@ -108,12 +108,63 @@ export const getAgentWorkReport = async (
   return {
     ...payload,
     products: payload.products ?? [],
-    progressMeasurements: (payload.progressMeasurements ?? []).map((measurement) => ({
-      ...measurement,
-      scoreBreakdown: normalizeProgressScoreBreakdown(measurement.scoreBreakdown),
-      ...(measurement.importDiagnostics === undefined
-        ? {}
-        : { importDiagnostics: normalizeImportDiagnostics(measurement.importDiagnostics) }),
-    })),
+    progressMeasurements: (payload.progressMeasurements ?? []).map(normalizeReportMeasurement),
+    ...(payload.latestTaskMeasurements === undefined
+      ? {}
+      : {
+          latestTaskMeasurements: normalizeLatestTaskMeasurements(payload.latestTaskMeasurements),
+        }),
   };
+};
+
+/** 保存時の値を維持し、任意の根拠だけを検証する。正式率を採点から再計算しない。 */
+const normalizeReportMeasurement = (
+  measurement: AgentWorkReport["progressMeasurements"][number]
+) => ({
+  ...measurement,
+  scoreBreakdown: normalizeProgressScoreBreakdown(measurement.scoreBreakdown),
+  ...(measurement.importDiagnostics === undefined
+    ? {}
+    : { importDiagnostics: normalizeImportDiagnostics(measurement.importDiagnostics) }),
+});
+
+/** Backendの対象区間上限と同じ。対象Task数は区間数を超えない。 */
+const MAXIMUM_LATEST_MEASUREMENTS = 200;
+/** JSON numberとして正確に扱える識別子だけを使い、文字列を暗黙変換しない。 */
+const isPositiveIdentifier = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+/** 保存済みの0点を保持し、欠落・非有限値・範囲外を補正しない。 */
+const isFormalProgress = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+
+/** 欠落・不正・同Taskの重複を0件へ補完せず、収集済みの空listだけを保持する。 */
+const normalizeLatestTaskMeasurements = (
+  value: unknown
+): AgentWorkReport["latestTaskMeasurements"] => {
+  if (!Array.isArray(value) || value.length > MAXIMUM_LATEST_MEASUREMENTS) return null;
+  const tasks = new Set<string>();
+  const result: AgentWorkReport["progressMeasurements"] = [];
+  for (const candidate of value) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
+    const measurement = candidate as Partial<AgentWorkReport["progressMeasurements"][number]>;
+    if (
+      !isPositiveIdentifier(measurement.measurementId) ||
+      !isPositiveIdentifier(measurement.projectId) ||
+      !isPositiveIdentifier(measurement.taskId) ||
+      !isFormalProgress(measurement.progressPercent) ||
+      !isFormalProgress(measurement.previousProgressPercent) ||
+      typeof measurement.schemaId !== "string" ||
+      !measurement.schemaId.length ||
+      typeof measurement.recordedAt !== "string" ||
+      !Number.isFinite(Date.parse(measurement.recordedAt))
+    )
+      return null;
+    const task = `${measurement.projectId}:${measurement.taskId}`;
+    if (tasks.has(task)) return null;
+    tasks.add(task);
+    result.push(
+      normalizeReportMeasurement(measurement as AgentWorkReport["progressMeasurements"][number])
+    );
+  }
+  return result;
 };

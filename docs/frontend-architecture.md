@@ -831,6 +831,8 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 期間・本人変更・権限喪失・破棄で古い応答を失効させ、初期表示・明示更新・画面復帰だけで取得する。省略flagと製品別変更記録数を使って、表示上限と未記録を区別する。区間の全記録は親の既存Dialog・pagingへ接続する。割合バーの読み上げ名はNuxt UI ProgressのgetValueLabelを使う。
 
+正式計測表は共通の`AgentWorkProgressMeasurements`で表示し、従来の区間内`progressMeasurements`と、対象Taskごとの取得時点の最新`latestTaskMeasurements`を別の領域に置く。最新は区間の外で受理された計測も含み、製品の変更や区間内の進捗差へ帰属させない。API境界で200件上限、識別子・正式率・日時・同Task重複を検証し、欠落・不正・未対応を空listへ補完しない。保存された0%と100%は保持する。参照時刻は応答の`serverTime`を使い、Task現在値・進捗・人実績を取得し直したり更新したりしない。
+
 正式計測の「採点内訳」は、AI作業レポートとTask実行比較で共通の`ProgressMeasurementScore`を使う。API境界で任意の保存点を検証し、配点・獲得点・未獲得点を標準Progressで表示する。0点から未着手は推測せず、旧Response・欠落・未対応を0点で補わない。正式進捗はraw合計から再計算しない。展開は通信や更新を行わず、Optimus Main/EDI共通の移行指標とWork Managementの改善を区別する。
 
 正式計測の任意`importDiagnostics`は、API境界の`normalizeImportDiagnostics`で二repository・完全HEAD・分類・上限を検証する。Task実行比較とAI作業レポートは共通の`ProgressImportDiagnostics`を使い、固定HEADの値形式・明示type指定・scriptのstyle宣言先を折り畳みで参照する。静的宣言を実行時使用や得点へ変換しない。診断省略・不正・未対応は未記録、明示された空listだけを0件とする。展開で通信・Task保存を行わず、採点値と旧Responseの欠落を保持する。保存契約は[静的import宣言診断](../../todo-backend/docs/progress-measurement-design.md#任意の静的import宣言診断)を参照する。
