@@ -320,11 +320,28 @@ const mockApplication = async (
           measurementId: 264,
           previousProgressPercent: 87,
           progressPercent: 88,
+          recordedAt: "2026-11-28T14:01:00Z",
           scoreBreakdown: null,
           importDiagnostics: savedImportDiagnosticsFixture(),
         };
         body = {
           ...payload,
+          serverTime: "2026-11-28T14:02:00Z",
+          products: payload.products.map((product) => ({
+            ...product,
+            sessions: product.sessions.map((session) =>
+              session.taskId === 1125
+                ? {
+                    ...session,
+                    statusCode: "FINISHED",
+                    startedAt: "2026-11-28T13:58:00Z",
+                    lastHeartbeatAt: NOW,
+                    endedAt: NOW,
+                    elapsedSeconds: 120,
+                  }
+                : session
+            ),
+          })),
           latestTaskMeasurements:
             options.latestMeasurements === "empty"
               ? []
@@ -516,6 +533,8 @@ for (const width of [1280, 390]) {
     const latest = page.getByRole("region", { name: "対象Taskの最新正式計測", exact: true });
     await expect(interval).toContainText("60.64% → 60.77%");
     await expect(latest).toContainText("87.00% → 88.00%");
+    await expect(latest).toContainText("2026/11/28 23:01:00");
+    await expect(latest).toContainText("2026/11/28 23:02:00時点");
     await expect(interval).not.toContainText("88.00%");
     await expect(latest).toContainText("選択した区間の外で受理された計測も含みます");
     await expect(latest.getByRole("link", { name: "Task #1125", exact: true })).toHaveAttribute(
