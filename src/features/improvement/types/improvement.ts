@@ -113,3 +113,16 @@ export interface ImprovementProductResponse {
 /** 現在の編集期間へ結び付けた対象製品の保存通知。 */
 export interface ImprovementProductSubmission
   extends ImprovementProductInput, ImprovementEditorIdentity {}
+
+/** 既存根拠の末尾へ加える今回の入力。 */
+export interface ImprovementEvidenceInput {
+  evidence: string;
+}
+/** 現在versionと同じ再送commandを持つ根拠の追記。 */
+export interface ImprovementEvidenceRequest extends ImprovementEvidenceInput {
+  commandKey: string;
+  version: number;
+}
+/** 現在の編集期間へ結び付いた根拠の追記通知。 */
+export interface ImprovementEvidenceSubmission
+  extends ImprovementEvidenceInput, ImprovementEditorIdentity {}

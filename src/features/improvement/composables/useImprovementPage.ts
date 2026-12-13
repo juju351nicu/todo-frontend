@@ -10,6 +10,7 @@ import {
   getImprovements,
   ImprovementApiError,
   updateImprovementStatus,
+  appendImprovementEvidence,
   updateImprovementProduct,
   recordImprovement,
 } from "@/features/improvement/api/improvementApi";
@@ -18,6 +19,7 @@ import type {
   ImprovementPage,
   ImprovementStatus,
   ImprovementStatusInput,
+  ImprovementEvidenceInput,
   ImprovementProductInput,
   ImprovementProductKey,
   ImprovementRecordRequest,
@@ -29,6 +31,7 @@ import {
   IMPROVEMENT_KEY_MAX_LENGTH,
   isImprovementStatus,
   isValidImprovementStatusInput,
+  isValidImprovementEvidenceInput,
   isImprovementProductKey,
   getImprovementProductLabel,
 } from "@/features/improvement/utils/improvement";
@@ -112,7 +115,7 @@ export const useImprovementPage = (
   const noticeMessage = ref("");
   const statusPermission = computed(() => user.hasPermission("TASK_UPDATE"));
   const isEditorBusy = computed(
-    () => statusEditor.isBusy.value || productEditor.isBusy.value || isCreating.value
+    () => editors.some((editor) => editor.isBusy.value) || isCreating.value
   );
   const currentCursor = ref<number | undefined>();
   const previousCursors = ref<(number | undefined)[]>([]);
@@ -229,10 +232,38 @@ export const useImprovementPage = (
     },
     invalidMessage: "対象製品を選択してください。",
   });
+  const evidenceEditor = useImprovementEditor<ImprovementEvidenceInput>({
+    ...editorOptions,
+    canWrite: computed(() => canUpdateSelected(page.value?.statusUpdatableImprovementIds)),
+    readInput: (input) =>
+      selectedImprovement.value &&
+      isValidImprovementEvidenceInput(input, selectedImprovement.value.evidence)
+        ? { evidence: input.evidence }
+        : null,
+    persist: (selected, request) =>
+      appendImprovementEvidence(selected.projectId, selected.improvementId, request),
+    onAccepted: () => {
+      noticeMessage.value = "根拠の追記を受け付けました。";
+    },
+    invalidMessage: "追加の根拠を入力し、結合後の文字数上限を確認してください。",
+  });
+  const editors = [statusEditor, productEditor, evidenceEditor];
+  const isAnyEditorOpen = computed(() => editors.some((editor) => editor.isOpen.value));
+  /** 編集種類を増やしても、排他と競合後の再確認を同じ規則で扱う。 */
+  const editorControls = <Input extends object>(
+    editor: ReturnType<typeof useImprovementEditor<Input>>
+  ) => ({
+    ...editor,
+    open: () => {
+      const others = editors.filter((candidate) => candidate.isOpen !== editor.isOpen);
+      if (others.some((candidate) => candidate.isOpen.value || candidate.isBusy.value)) return;
+      editor.needsRefresh.value ||= others.some((candidate) => candidate.needsRefresh.value);
+      editor.open();
+    },
+  });
   /** 別の対象・Project・利用者へ未確定の編集と再送commandを持ち越さない。 */
   const clearEditors = (): void => {
-    statusEditor.clear();
-    productEditor.clear();
+    editors.forEach((editor) => editor.clear());
   };
   const getProductLabel = (identifier: number): string =>
     getImprovementProductLabel(
@@ -597,8 +628,7 @@ export const useImprovementPage = (
   /** 状態の再取得後だけ一覧も更新し、通常の閲覧取消でAPIを増やさない。 */
   const closeDetail = (): void => {
     if (isEditorBusy.value) return;
-    const shouldRefresh =
-      statusEditor.needsListRefresh.value || productEditor.needsListRefresh.value;
+    const shouldRefresh = editors.some((editor) => editor.needsListRefresh.value);
     const cursor = currentCursor.value;
     clearEditors();
     selectedImprovement.value = null;
@@ -674,8 +704,9 @@ export const useImprovementPage = (
         productCatalog: loaded.productCatalog,
       };
     }
-    statusEditor.needsRefresh.value = false;
-    productEditor.needsRefresh.value = false;
+    editors.forEach((editor) => {
+      editor.needsRefresh.value = false;
+    });
     return current;
   };
   /** 選択中の改善課題だけを、元Project/キー付きのTask下書きへ引き継ぐ。 */
@@ -684,8 +715,7 @@ export const useImprovementPage = (
       disposed ||
       !canRead.value ||
       !selectedImprovement.value ||
-      statusEditor.isOpen.value ||
-      productEditor.isOpen.value ||
+      isAnyEditorOpen.value ||
       isEditorBusy.value
     )
       return;
@@ -796,24 +826,10 @@ export const useImprovementPage = (
     openDetail,
     closeDetail,
     handleDetailVisibility,
-    statusEditor: {
-      ...statusEditor,
-      open: () => {
-        if (!productEditor.isOpen.value && !productEditor.isBusy.value) {
-          statusEditor.needsRefresh.value ||= productEditor.needsRefresh.value;
-          statusEditor.open();
-        }
-      },
-    },
-    productEditor: {
-      ...productEditor,
-      open: () => {
-        if (!statusEditor.isOpen.value && !statusEditor.isBusy.value) {
-          productEditor.needsRefresh.value ||= statusEditor.needsRefresh.value;
-          productEditor.open();
-        }
-      },
-    },
+    statusEditor: editorControls(statusEditor),
+    productEditor: editorControls(productEditor),
+    evidenceEditor: editorControls(evidenceEditor),
+    isAnyEditorOpen,
     prepareTask,
   };
 };

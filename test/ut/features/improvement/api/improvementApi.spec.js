@@ -4,6 +4,7 @@ import {
   recordImprovement,
   ImprovementApiError,
   updateImprovementStatus,
+  appendImprovementEvidence,
   updateImprovementProduct,
 } from "@/features/improvement/api/improvementApi";
 
@@ -194,6 +195,35 @@ describe("改善課題の新規登録API", () => {
   it.each([400, 401, 403, 404, 409, 500])("登録失敗%sをfeature例外として返す", async (status) => {
     mocks.postRequest.mockResolvedValue(new Response("not-json", { status }));
     await expect(recordImprovement(1, request)).rejects.toMatchObject({
+      status,
+      errorResponse: null,
+    });
+  });
+});
+
+describe("改善課題の根拠追記API", () => {
+  const request = {
+    commandKey: "31a6fd19-35e7-46c3-99e4-44be35d66184",
+    version: 3,
+    evidence: "追加分だけ",
+  };
+  it("追加分だけを専用POSTへ渡し同じ受理Responseを返す", async () => {
+    const accepted = {
+      improvementId: 10,
+      projectId: 1,
+      evidence: "初期\n\n追加分だけ",
+      version: 4,
+    };
+    mocks.postRequest.mockResolvedValue(new Response(JSON.stringify(accepted)));
+    expect(await appendImprovementEvidence(1, 10, request)).toEqual(accepted);
+    expect(mocks.postRequest).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/projects/1/improvements/10/evidence",
+      request
+    );
+  });
+  it.each([400, 401, 403, 404, 409, 500])("追記の%sを型付きerrorにする", async (status) => {
+    mocks.postRequest.mockResolvedValue(new Response("private detail", { status }));
+    await expect(appendImprovementEvidence(1, 10, request)).rejects.toMatchObject({
       status,
       errorResponse: null,
     });

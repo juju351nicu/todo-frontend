@@ -4,6 +4,7 @@ import type {
   ImprovementPage,
   ImprovementStatus,
   ImprovementStatusRequest,
+  ImprovementEvidenceRequest,
   ImprovementProductKey,
   ImprovementProductRequest,
   ImprovementProductResponse,
@@ -136,4 +137,18 @@ export const updateImprovementProduct = async (
   );
   await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
   return (await response.json()) as ImprovementProductResponse;
+};
+
+/** 追加分だけを送って根拠を追記する。受理履歴を現在状態へ上書きしない。 */
+export const appendImprovementEvidence = async (
+  projectId: number,
+  improvementId: number,
+  request: ImprovementEvidenceRequest
+): Promise<Improvement> => {
+  const response = await HttpClient.postRequest(
+    `/api/v1/projects/${projectId}/improvements/${improvementId}/evidence`,
+    request
+  );
+  await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
+  return (await response.json()) as Improvement;
 };

@@ -9,6 +9,7 @@ import ProjectProductManager from "@/features/product/components/ProjectProductM
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
 import ImprovementProductForm from "@/features/improvement/components/ImprovementProductForm.vue";
 import ImprovementCreateForm from "@/features/improvement/components/ImprovementCreateForm.vue";
+import ImprovementEvidenceForm from "@/features/improvement/components/ImprovementEvidenceForm.vue";
 import ImprovementStatusForm from "@/features/improvement/components/ImprovementStatusForm.vue";
 import {
   getImprovementKindLabel,
@@ -44,6 +45,8 @@ const {
   isLoading,
   taskDraft,
   statusEditor,
+  evidenceEditor,
+  isAnyEditorOpen,
   canPrevious,
   canNext,
   loadProjects,
@@ -307,6 +310,21 @@ const statuses = [
             登録: {{ formatJstDateTime(selectedImprovement.createdAt) }} / 更新:
             {{ formatJstDateTime(selectedImprovement.updatedAt) }}
           </p>
+          <ImprovementEvidenceForm
+            v-if="evidenceEditor.isOpen.value"
+            :key="evidenceEditor.key.value"
+            :improvement="selectedImprovement"
+            :editor-key="evidenceEditor.key.value"
+            :can-write="evidenceEditor.canOpen.value"
+            :is-busy="evidenceEditor.isBusy.value"
+            :needs-refresh="evidenceEditor.needsRefresh.value"
+            :error-messages="evidenceEditor.errorMessages.value"
+            :previous-draft="evidenceEditor.previousDraft.value"
+            @save="evidenceEditor.save"
+            @cancel="evidenceEditor.cancel"
+            @refresh="evidenceEditor.refreshLatest"
+            @restore="evidenceEditor.clearPreviousDraft"
+          />
           <ImprovementStatusForm
             v-if="statusEditor.isOpen.value"
             :key="statusEditor.key.value"
@@ -341,7 +359,7 @@ const statuses = [
           />
         </div>
       </template>
-      <template v-if="!statusEditor.isOpen.value && !productEditor.isOpen.value" #footer
+      <template v-if="!isAnyEditorOpen" #footer
         ><div class="flex w-full flex-wrap justify-end gap-3">
           <UButton color="neutral" variant="outline" @click="closeDetail">閉じる</UButton
           ><UButton
@@ -352,6 +370,12 @@ const statuses = [
             color="neutral"
             variant="outline"
             >この課題へのリンク</UButton
+          ><UButton
+            v-if="evidenceEditor.canOpen.value"
+            color="neutral"
+            variant="outline"
+            @click="evidenceEditor.open"
+            >根拠を追記</UButton
           ><UButton
             v-if="statusEditor.canOpen.value"
             color="neutral"

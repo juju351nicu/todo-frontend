@@ -2,6 +2,7 @@ import type {
   ImprovementStatus,
   ImprovementStatusInput,
   ImprovementRecordInput,
+  ImprovementEvidenceInput,
 } from "@/features/improvement/types/improvement";
 import { isProductKey } from "@/features/product/utils/product";
 
@@ -72,3 +73,16 @@ export {
   isProductKey as isImprovementProductKey,
   productLabel as getImprovementProductLabel,
 } from "@/features/product/utils/product";
+
+/** 既存の根拠と段落区切りを保持したまま追記できるUTF-16文字数。 */
+export const getImprovementEvidenceRemaining = (existing: string): number =>
+  Math.max(0, IMPROVEMENT_TEXT_MAX_LENGTH - existing.length - (existing.length ? 2 : 0));
+/** 空白だけの追記と、結合後の上限超過を保存前に拒否する。 */
+export const isValidImprovementEvidenceInput = (
+  value: unknown,
+  existing: string
+): value is ImprovementEvidenceInput =>
+  typeof value === "object" &&
+  value !== null &&
+  "evidence" in value &&
+  isRequiredText(value.evidence, getImprovementEvidenceRemaining(existing));

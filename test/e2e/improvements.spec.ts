@@ -34,6 +34,10 @@ const mockApplication = async (
   let loseRecordReply = false;
   let rejectRecord: number | null = null;
   let rejectRead: number | null = null;
+  const evidenceRequests: Record<string, unknown>[] = [];
+  const evidenceReceipts = new Map<string, { fingerprint: string; accepted: typeof ISSUE }>();
+  let loseEvidenceReply = false;
+  let rejectEvidence: number | null = null;
   const statusRequests: Record<string, unknown>[] = [];
   const statusReceipts = new Map<string, { fingerprint: string; accepted: typeof ISSUE }>();
   let loseStatusReply = false;
@@ -316,6 +320,60 @@ const mockApplication = async (
         return;
       }
     } else if (
+      /\/projects\/(1|3)\/improvements\/10\/evidence$/.test(url.pathname) &&
+      request.method() === "POST"
+    ) {
+      const payload = request.postDataJSON() as {
+        commandKey: string;
+        version: number;
+        evidence: string;
+      };
+      evidenceRequests.push({ ...payload });
+      expect(request.headers()["x-xsrf-token"]).toBe("synthetic-improvement-test");
+      if (!permissions.includes("TASK_UPDATE") || !initialStatusUpdatableIds.includes(10)) {
+        await route.fulfill({ status: 403, headers, json: {} });
+        return;
+      }
+      if (rejectEvidence !== null) {
+        const status = rejectEvidence;
+        rejectEvidence = null;
+        if (status === 401) isSessionValid = false;
+        await route.fulfill({
+          status,
+          headers,
+          json: { errorCode: "SYNTHETIC", message: "private backend detail" },
+        });
+        return;
+      }
+      const fingerprint = JSON.stringify(payload),
+        receipt = evidenceReceipts.get(payload.commandKey);
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint) {
+          await route.fulfill({ status: 409, headers, json: {} });
+          return;
+        }
+        body = receipt.accepted;
+      } else {
+        if (payload.version !== currentIssue.version) {
+          await route.fulfill({ status: 409, headers, json: {} });
+          return;
+        }
+        const evidence =
+          currentIssue.evidence + (currentIssue.evidence ? "\n\n" : "") + payload.evidence.trim();
+        if (!payload.evidence.trim() || evidence.length > 4000) {
+          await route.fulfill({ status: 400, headers, json: {} });
+          return;
+        }
+        currentIssue = { ...currentIssue, evidence, version: currentIssue.version + 1 };
+        evidenceReceipts.set(payload.commandKey, { fingerprint, accepted: { ...currentIssue } });
+        body = currentIssue;
+      }
+      if (loseEvidenceReply) {
+        loseEvidenceReply = false;
+        await route.abort("failed");
+        return;
+      }
+    } else if (
       /\/projects\/(1|3)\/improvements\/10\/status$/.test(url.pathname) &&
       request.method() === "POST"
     ) {
@@ -460,6 +518,14 @@ const mockApplication = async (
     queries,
     unexpected,
     errors,
+    evidenceRequests,
+    evidenceReceipts,
+    loseNextEvidenceReply: () => {
+      loseEvidenceReply = true;
+    },
+    rejectNextEvidence: (status: number) => {
+      rejectEvidence = status;
+    },
     statusRequests,
     productRequests,
     masterRequests,
@@ -1797,4 +1863,110 @@ test("新規製品: 保存時に無効化された製品の400では本文を保
   expect(fixture.created).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
   expect(fixture.errors).toEqual([]);
+});
+
+/** 初期根拠を残し、追加分だけを入力する編集を開く。 */
+const openEvidenceEditor = async (page: Page) => {
+  await page.goto("/improvements");
+  await openProject(page);
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await detail.getByRole("button", { name: "根拠を追記", exact: true }).click();
+  return detail;
+};
+
+test("根拠追記は初期根拠と対応結果を保持し、追加分だけをCSRF付きで送る", async ({
+  page,
+}, testInfo) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openEvidenceEditor(page);
+  const input = detail.getByRole("textbox", { name: /^追加の根拠\*?$/ });
+  await expect(input).toHaveValue("");
+  await input.fill("<script>追加の検証結果</script>");
+  await detail.getByRole("button", { name: "根拠を追加", exact: true }).click();
+  await expect(detail).toBeHidden();
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  await expect(
+    detail.getByText(ISSUE.evidence + "\n\n<script>追加の検証結果</script>", { exact: true })
+  ).toBeVisible();
+  await expect(detail.getByText(ISSUE.resolution, { exact: true })).toBeVisible();
+  await expect(detail.locator("script")).toHaveCount(0);
+  expect(fixture.evidenceRequests).toEqual([
+    { commandKey: expect.any(String), version: 1, evidence: "<script>追加の検証結果</script>" },
+  ]);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(detail).toHaveCSS("opacity", "1");
+    await page.screenshot({
+      path: testInfo.outputPath(`improvement-evidence-${width}.png`),
+      animations: "disabled",
+    });
+    const surface = await detail.evaluate((element) => {
+      const style = getComputedStyle(element),
+        canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = style.backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      return {
+        background: style.backgroundColor,
+        opacity: style.opacity,
+        alpha: context.getImageData(0, 0, 1, 1).data[3],
+      };
+    });
+    await testInfo.attach(`surface-${width}`, {
+      body: JSON.stringify(surface),
+      contentType: "application/json",
+    });
+    expect(surface.alpha).toBe(255);
+  }
+  expect(fixture.statusRequests).toEqual([]);
+  expect(fixture.productRequests).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("根拠追記の409は追加分を保持し最新本文へ明示的に復元して保存する", async ({ page }) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  const detail = await openEvidenceEditor(page);
+  const input = detail.getByRole("textbox", { name: /^追加の根拠\*?$/ });
+  await input.fill("自分の追加分");
+  const latest = ISSUE.evidence + "\n\n別の利用者の追記";
+  fixture.setCurrentIssue({ version: 2, evidence: latest });
+  await detail.getByRole("button", { name: "根拠を追加", exact: true }).click();
+  await expect(detail.getByText(/ほかの操作で更新されています/)).toBeVisible();
+  await detail.getByRole("button", { name: "最新状態を確認", exact: true }).click();
+  await expect(detail.getByText(latest, { exact: true })).toBeVisible();
+  await expect(detail.getByText("自分の追加分", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("");
+  await detail.getByRole("button", { name: "保存していた入力を復元", exact: true }).click();
+  await expect(input).toHaveValue("自分の追加分");
+  await detail.getByRole("button", { name: "根拠を追加", exact: true }).click();
+  await expect(detail).toBeHidden();
+  expect(fixture.evidenceRequests.map((request) => request.version)).toEqual([1, 2]);
+  expect(fixture.evidenceRequests[0].commandKey).not.toBe(fixture.evidenceRequests[1].commandKey);
+  expect(fixture.unexpected).toEqual([]);
+});
+
+test("根拠追記の応答消失は同一commandで再送し、現在の追加本文を一度だけ表示する", async ({
+  page,
+}) => {
+  const fixture = await mockApplication(page, ["TASK_READ", "PROJECT_READ", "TASK_UPDATE"], [10]);
+  fixture.loseNextEvidenceReply();
+  const detail = await openEvidenceEditor(page);
+  await detail.getByRole("textbox", { name: /^追加の根拠\*?$/ }).fill("一回だけ追加");
+  await detail.getByRole("button", { name: "根拠を追加", exact: true }).click();
+  await expect(detail.getByText(/保存結果を確認できませんでした/)).toBeVisible();
+  await detail.getByRole("button", { name: "根拠を追加", exact: true }).click();
+  await expect(detail).toBeHidden();
+  expect(fixture.evidenceRequests).toHaveLength(2);
+  expect(fixture.evidenceRequests[0]).toEqual(fixture.evidenceRequests[1]);
+  expect(fixture.evidenceReceipts.size).toBe(1);
+  await page.getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true }).click();
+  await expect(
+    detail.getByText(ISSUE.evidence + "\n\n一回だけ追加", { exact: true })
+  ).toBeVisible();
+  expect(fixture.created).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
 });
