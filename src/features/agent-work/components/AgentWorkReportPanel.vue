@@ -14,6 +14,7 @@ import {
 } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
 import ProgressMeasurementScore from "@/shared/components/ProgressMeasurementScore.vue";
+import ProgressImportDiagnostics from "@/shared/components/ProgressImportDiagnostics.vue";
 
 const emit = defineEmits<{
   openRecords: [session: AgentWorkSession];
@@ -245,6 +246,11 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
                     :measurement-id="measurement.measurementId"
                     :schema-id="measurement.schemaId"
                     :score="measurement.scoreBreakdown"
+                  />
+                  <ProgressImportDiagnostics
+                    :measurement-id="measurement.measurementId"
+                    :schema-id="measurement.schemaId"
+                    :diagnostics="measurement.importDiagnostics"
                   />
                 </td>
               </tr>

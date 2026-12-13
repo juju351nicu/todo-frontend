@@ -6,6 +6,7 @@ import {
 import { WbsApiError } from "@/features/wbs/api/wbsApi";
 import HttpClient from "@/shared/api/httpClient";
 import { savedProgressScoreFixture } from "../../../../fixtures/progressScore";
+import { savedImportDiagnosticsFixture } from "../../../../fixtures/importDiagnostics";
 
 vi.mock("@/shared/api/httpClient", () => ({
   default: { getRequest: vi.fn(), postRequest: vi.fn() },
@@ -13,6 +14,28 @@ vi.mock("@/shared/api/httpClient", () => ({
 
 describe("設定別実績API", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("比較の補助診断を欠落や不整合と区別し、Task更新や採点を行わない", async () => {
+    const diagnostics = savedImportDiagnosticsFixture();
+    HttpClient.getRequest.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        measurements: [
+          { measurementId: 3, progressPercent: 81.66, importDiagnostics: diagnostics },
+          { measurementId: 2, progressPercent: 81.66 },
+          { measurementId: 1, progressPercent: 80, importDiagnostics: [{}] },
+        ],
+      }),
+    });
+    const report = await getExecutionComparison(7, 2, "2026-12-11", "2026-12-12");
+    expect(report.measurements.map((row) => row.importDiagnostics)).toEqual([
+      diagnostics,
+      undefined,
+      null,
+    ]);
+    expect(report.measurements.map((row) => row.progressPercent)).toEqual([81.66, 81.66, 80]);
+    expect(HttpClient.getRequest).toHaveBeenCalledTimes(1);
+    expect(HttpClient.postRequest).not.toHaveBeenCalled();
+  });
   it("比較でも保存点だけを投影し正式進捗と旧履歴を保持して更新しない", async () => {
     const score = savedProgressScoreFixture();
     HttpClient.getRequest.mockResolvedValue({

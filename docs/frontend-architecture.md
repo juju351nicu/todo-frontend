@@ -833,6 +833,8 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 正式計測の「採点内訳」は、AI作業レポートとTask実行比較で共通の`ProgressMeasurementScore`を使う。API境界で任意の保存点を検証し、配点・獲得点・未獲得点を標準Progressで表示する。0点から未着手は推測せず、旧Response・欠落・未対応を0点で補わない。正式進捗はraw合計から再計算しない。展開は通信や更新を行わず、Optimus Main/EDI共通の移行指標とWork Managementの改善を区別する。
 
+正式計測の任意`importDiagnostics`は、API境界の`normalizeImportDiagnostics`で二repository・完全HEAD・分類・上限を検証する。Task実行比較とAI作業レポートは共通の`ProgressImportDiagnostics`を使い、固定HEADの値形式・明示type指定・scriptのstyle宣言先を折り畳みで参照する。静的宣言を実行時使用や得点へ変換しない。診断省略・不正・未対応は未記録、明示された空listだけを0件とする。展開で通信・Task保存を行わず、採点値と旧Responseの欠落を保持する。保存契約は[静的import宣言診断](../../todo-backend/docs/progress-measurement-design.md#任意の静的import宣言診断)を参照する。
+
 
 ### 製品ごとの区間一覧
 

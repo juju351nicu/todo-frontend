@@ -1,5 +1,6 @@
 import type { EstimateAssistanceMode } from "@/features/wbs/types/wbs";
 import type { ProgressScoreBreakdown } from "@/shared/types/progressScore";
+import type { ProgressImportDiagnostics } from "@/shared/types/importDiagnostics";
 
 /** 本人が申告した公開実行設定。環境から自動検証された値ではない。 */
 export interface ExecutionSettings {
@@ -77,6 +78,8 @@ export interface ExecutionMeasurement {
   sourceRepositories?: ExecutionSourceRepository[];
   /** 保存時の採点。欠落を0点へ置き換えない。 */
   scoreBreakdown?: ProgressScoreBreakdown | null;
+  /** 同じ計測に保存した採点対象外の静的宣言。未収集は欠落またはnull。 */
+  importDiagnostics?: ProgressImportDiagnostics[] | null;
 }
 /** V1字句計測と比較する固定HEADのkebab-case宣言。実行回数・bindの真偽は含めない。 */
 export interface TemplateDiagnostics {

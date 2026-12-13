@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import TaskExecutionComparisonDialog from "@/features/wbs/components/TaskExecutionComparisonDialog.vue";
 import { mountWithUi } from "../../../support/mountWithUi";
 import { savedProgressScoreFixture } from "../../../../fixtures/progressScore";
+import { savedImportDiagnosticsFixture } from "../../../../fixtures/importDiagnostics";
 
 const props = () => ({
   open: true,
@@ -77,6 +78,22 @@ describe("本人の設定別実績Dialog", () => {
         stubs: { Modal: { template: "<div><slot name='body'/><slot name='footer'/></div>" } },
       },
     });
+  it("Task比較にも保存済みimport診断を渡し、閲覧で保存を行わない", async () => {
+    const value = props();
+    value.comparison.measurements[0].schemaId = "OPTIMUS_NUXT_UI_V2";
+    value.comparison.measurements[0].importDiagnostics = savedImportDiagnosticsFixture();
+    wrapper = mountDialog(value);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("計測#8のimport宣言診断"))
+      .trigger("click");
+    expect(wrapper.text()).toContain("HEAD " + "a".repeat(40));
+    expect(wrapper.text()).toContain("vuetify/lib/composables/form.js");
+    expect(wrapper.text()).toContain("明示type指定の宣言先 1件");
+    expect(wrapper.text()).toContain("49.99%");
+    expect(wrapper.emitted("save")).toBeUndefined();
+    expect(wrapper.emitted("load")).toBeUndefined();
+  });
   it("収集値のない計測も採点内訳を開けてTaskや人の工数を保存しない", async () => {
     const value = props();
     value.comparison.measurements[0].schemaId = "OPTIMUS_NUXT_UI_V2";

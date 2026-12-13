@@ -2,6 +2,8 @@
 import type { ExecutionSourceRepository } from "@/features/wbs/types/taskExecution";
 import type { ProgressScoreBreakdown } from "@/shared/types/progressScore";
 import ProgressMeasurementScore from "@/shared/components/ProgressMeasurementScore.vue";
+import ProgressImportDiagnostics from "@/shared/components/ProgressImportDiagnostics.vue";
+import type { ProgressImportDiagnostics as ImportDiagnostics } from "@/shared/types/importDiagnostics";
 
 /** 保存済み収集値と任意診断を表示する。配点・進捗の再計算やsourceの再取得はしない。 */
 interface Props {
@@ -9,8 +11,9 @@ interface Props {
   schemaId: string;
   repositories: ExecutionSourceRepository[];
   scoreBreakdown?: ProgressScoreBreakdown | null;
+  importDiagnostics?: ImportDiagnostics[] | null;
 }
-withDefaults(defineProps<Props>(), { scoreBreakdown: null });
+withDefaults(defineProps<Props>(), { scoreBreakdown: null, importDiagnostics: null });
 </script>
 
 <template>
@@ -18,6 +21,11 @@ withDefaults(defineProps<Props>(), { scoreBreakdown: null });
     :measurement-id="measurementId"
     :schema-id="schemaId"
     :score="scoreBreakdown"
+  />
+  <ProgressImportDiagnostics
+    :measurement-id="measurementId"
+    :schema-id="schemaId"
+    :diagnostics="importDiagnostics"
   />
   <UCollapsible v-if="repositories.length" class="min-w-64">
     <UButton color="neutral" variant="ghost" trailing-icon="i-mdi-chevron-down">

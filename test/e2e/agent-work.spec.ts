@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { savedProgressScoreFixture } from "../fixtures/progressScore";
+import { savedImportDiagnosticsFixture } from "../fixtures/importDiagnostics";
 import type { ProgressScoreBreakdown } from "../../src/shared/types/progressScore";
 
 const NOW = "2026-11-28T14:00:00Z";
@@ -186,6 +187,7 @@ const mockApplication = async (
     recordVerificationContext?: boolean;
     artifactText?: string;
     score?: "saved" | "zero" | "full" | "invalid";
+    importDiagnostics?: boolean;
   } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
@@ -303,6 +305,13 @@ const mockApplication = async (
             changesTruncated: false,
             progressTruncated: false,
           };
+      if (options.importDiagnostics && options.report) {
+        const payload = body as ReturnType<typeof workReport>;
+        payload.progressMeasurements = payload.progressMeasurements.map((measurement) => ({
+          ...measurement,
+          importDiagnostics: savedImportDiagnosticsFixture(),
+        }));
+      }
       if (options.truncated && options.report) {
         const payload = body as ReturnType<typeof workReport>;
         payload.changesTruncated = true;
@@ -474,6 +483,59 @@ for (const width of [1280, 390]) {
     expect(fixture.created).toEqual([]);
     await draft.getByRole("button", { name: "キャンセル", exact: true }).click();
     expect(fixture.created).toEqual([]);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`正式計測のimport宣言診断を採点と分けて固定HEADで確認する ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    const fixture = await mockApplication(page, { report: true, importDiagnostics: true });
+    await page.goto("/agent-work");
+    const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+    const trigger = report.getByRole("button", { name: "計測#263のimport宣言診断", exact: true });
+    await expect(trigger).toBeVisible();
+    await trigger.focus();
+    await trigger.press("Enter");
+    const diagnostic = report.getByRole("region", {
+      name: "計測#263のimport宣言一覧",
+      exact: true,
+    });
+    await expect(
+      diagnostic.getByText(
+        "静的import/export宣言の補助診断です。採点や実行時の使用状況には変換しません。",
+        { exact: true }
+      )
+    ).toBeVisible();
+    await expect(diagnostic.getByText("HEAD " + "a".repeat(40), { exact: true })).toBeVisible();
+    await expect(diagnostic.getByText("HEAD " + "b".repeat(40), { exact: true })).toBeVisible();
+    const values = diagnostic.getByRole("list", { name: "transformの値形式の宣言先", exact: true });
+    const types = diagnostic.getByRole("list", {
+      name: "transformの明示type指定の宣言先",
+      exact: true,
+    });
+    await expect(values).toContainText("vuetify/lib/composables/theme.js");
+    await expect(values).not.toContainText("vuetify/lib/composables/form.js");
+    await expect(types).toContainText("vuetify/lib/composables/form.js");
+    await expect(
+      diagnostic
+        .getByRole("region", { name: "transformEdiのimport宣言診断", exact: true })
+        .getByText("値形式の宣言先 0件", { exact: true })
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`import-diagnostics-${width}.png`),
+      animations: "disabled",
+    });
+    await diagnostic.focus();
+    await diagnostic.press("End");
+    await expect.poll(() => diagnostic.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(fixture.created).toEqual([]);
+    await trigger.press("Space");
+    await expect(types).toBeHidden();
   });
 }
 

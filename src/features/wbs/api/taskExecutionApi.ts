@@ -8,6 +8,7 @@ import HttpClient from "@/shared/api/httpClient";
 import { API_PATHS } from "@/shared/constants/api";
 import { ensureApiSuccess } from "@/shared/utils/apiError";
 import { normalizeProgressScoreBreakdown } from "@/shared/utils/progressScore";
+import { normalizeImportDiagnostics } from "@/shared/utils/importDiagnostics";
 
 /** 非2xxを既存WBSのstatus・code契約へ変換し、本文を直接表示しない。 */
 const ensureSuccess = (response: Response): Promise<void> =>
@@ -42,6 +43,9 @@ export const getExecutionComparison = async (
     measurements: (payload.measurements ?? []).map((measurement) => ({
       ...measurement,
       scoreBreakdown: normalizeProgressScoreBreakdown(measurement.scoreBreakdown),
+      ...(measurement.importDiagnostics === undefined
+        ? {}
+        : { importDiagnostics: normalizeImportDiagnostics(measurement.importDiagnostics) }),
     })),
   };
 };
