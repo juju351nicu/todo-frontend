@@ -1,11 +1,13 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import {
   AgentWorkApiError,
+  AgentWorkProductFilterUnsupportedError,
   getAgentWorkRecords,
   getAgentWorkSessions,
 } from "@/features/agent-work/api/agentWorkApi";
 import type {
   AgentWorkRecordPage,
+  AgentWorkProductSelection,
   AgentWorkSession,
   AgentWorkSessionPage,
   AgentWorkStatus,
@@ -31,6 +33,8 @@ export const useAgentWorkPage = () => {
   const canRead = computed(
     () => userStore.accountId !== null && userStore.hasPermission("TASK_READ")
   );
+  let disposed = false;
+  const productFilter = ref<AgentWorkProductSelection | null>(null);
   const statusFilter = ref<AgentWorkStatus | "ALL">("RUNNING");
   const page = ref<AgentWorkSessionPage | null>(null);
   const records = ref<AgentWorkRecordPage | null>(null);
@@ -65,15 +69,26 @@ export const useAgentWorkPage = () => {
     closeRecords();
   };
 
+  /** 認証・公開範囲を失ったときは、旧製品名を含む選択も表示から取り除く。 */
+  const clearReferenceScope = (): void => {
+    productFilter.value = null;
+    clearPage();
+  };
+
   /** 401だけをSession失効とし、403・404では旧参照範囲を破棄する。Backend本文は直接表示しない。 */
   const handleFailure = async (error: unknown, forRecords: boolean): Promise<void> => {
     if (isUnauthorizedApiError(error)) {
-      await expireSession(clearPage);
+      await expireSession(clearReferenceScope);
       return;
     }
     if (error instanceof AgentWorkApiError && (error.status === 403 || error.status === 404)) {
-      clearPage();
+      clearReferenceScope();
       errorMessages.value = [DISPLAY_MESSAGES.agentWork.readUnavailable];
+      return;
+    }
+    if (error instanceof AgentWorkProductFilterUnsupportedError && !forRecords) {
+      clearPage();
+      errorMessages.value = [DISPLAY_MESSAGES.agentWork.productFilterUnsupported];
       return;
     }
     const destination = forRecords ? recordErrorMessages : errorMessages;
@@ -82,20 +97,21 @@ export const useAgentWorkPage = () => {
 
   /** 指定filter・offsetの最新応答だけを反映し、同じ検索の重複送信を抑止する。 */
   const loadSessions = async (nextOffset = offset.value): Promise<void> => {
-    if (!canRead.value || nextOffset < 0 || nextOffset > MAX_OFFSET) return;
+    if (disposed || !canRead.value || nextOffset < 0 || nextOffset > MAX_OFFSET) return;
     const filter = statusFilter.value;
-    const queryKey = `${filter}:${nextOffset}`;
+    const product = productFilter.value;
+    const queryKey = `${filter}:${nextOffset}:${product === null ? "all" : JSON.stringify(product.productKey)}`;
     if (activeListQuery === queryKey) return;
     activeListQuery = queryKey;
     const isCurrent = listTracker.begin();
     isLoading.value = true;
     errorMessages.value = [];
     try {
-      const loaded = await getAgentWorkSessions(
-        filter === "ALL" ? undefined : filter,
-        PAGE_SIZE,
-        nextOffset
-      );
+      const status = filter === "ALL" ? undefined : filter;
+      const loaded =
+        product === null
+          ? await getAgentWorkSessions(status, PAGE_SIZE, nextOffset)
+          : await getAgentWorkSessions(status, PAGE_SIZE, nextOffset, product.productKey);
       if (!isCurrent()) return;
       page.value = loaded;
       offset.value = nextOffset;
@@ -111,7 +127,7 @@ export const useAgentWorkPage = () => {
 
   /** 選択した作業の成果だけを反映し、別作業への切替・closeで古い応答を捨てる。 */
   const loadRecords = async (session: AgentWorkSession, nextOffset = 0): Promise<void> => {
-    if (!canRead.value || nextOffset < 0 || nextOffset > MAX_OFFSET) return;
+    if (disposed || !canRead.value || nextOffset < 0 || nextOffset > MAX_OFFSET) return;
     const isCurrent = recordsTracker.begin();
     if (selectedSession.value?.sessionId !== session.sessionId) records.value = null;
     selectedSession.value = session;
@@ -127,6 +143,23 @@ export const useAgentWorkPage = () => {
     } finally {
       if (isCurrent()) isRecordsLoading.value = false;
     }
+  };
+
+  /** 製品変更で旧ページと成果Dialogを破棄し、全期間の同じ状態条件から先頭を取得する。 */
+  const selectProduct = (product: AgentWorkProductSelection | null): void => {
+    if (disposed || !canRead.value) return;
+    const current = productFilter.value;
+    if (
+      (current === null && product === null) ||
+      (current !== null && product !== null && current.productKey === product.productKey)
+    )
+      return;
+    productFilter.value =
+      product === null
+        ? null
+        : { productKey: product.productKey, productName: product.productName };
+    clearPage();
+    void loadSessions(0);
   };
 
   const isRecordsOpen = computed({
@@ -171,7 +204,7 @@ export const useAgentWorkPage = () => {
   watch(
     () => `${userStore.accountId}:${canRead.value}`,
     () => {
-      clearPage();
+      clearReferenceScope();
       if (canRead.value) void loadSessions(0);
     }
   );
@@ -180,12 +213,15 @@ export const useAgentWorkPage = () => {
     window.addEventListener("focus", refreshOnFocus);
   });
   onScopeDispose(() => {
-    clearPage();
+    disposed = true;
+    clearReferenceScope();
     window.removeEventListener("focus", refreshOnFocus);
   });
 
   return {
     canRead,
+    productFilter,
+    selectProduct,
     statusFilter,
     page,
     records,

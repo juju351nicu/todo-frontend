@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { effectScope, nextTick, reactive } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentWorkApiError } from "@/features/agent-work/api/agentWorkApi";
+import {
+  AgentWorkApiError,
+  AgentWorkProductFilterUnsupportedError,
+} from "@/features/agent-work/api/agentWorkApi";
 import { useAgentWorkPage } from "@/features/agent-work/composables/useAgentWorkPage";
 
 const mocks = vi.hoisted(() => ({
@@ -67,6 +70,84 @@ describe("AI作業一覧の取得・所有範囲・遅延応答", () => {
   });
   afterEach(() => scope?.stop());
 
+  it("製品変更は旧ページと成果を破棄して先頭を取得し、同じ製品への連打は送信しない", async () => {
+    const page = createPage();
+    await page.loadSessions(20);
+    await page.loadRecords(firstSession);
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "Work Management" });
+    await nextTick();
+    expect(page.offset.value).toBe(0);
+    expect(page.selectedSession.value).toBeNull();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("RUNNING", 20, 0, "WORK_MANAGEMENT");
+    const calls = mocks.getSessions.mock.calls.length;
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "Work Management" });
+    expect(mocks.getSessions).toHaveBeenCalledTimes(calls);
+    page.nextPage();
+    await nextTick();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("RUNNING", 20, 20, "WORK_MANAGEMENT");
+    page.statusFilter.value = "FINISHED";
+    await nextTick();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("FINISHED", 20, 0, "WORK_MANAGEMENT");
+    page.selectProduct(null);
+    await nextTick();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("FINISHED", 20, 0);
+    expect(page.productFilter.value).toBeNull();
+  });
+  it("未分類と全製品を区別し、先行製品の遅い応答で戻さない", async () => {
+    const old = pending();
+    mocks.getSessions
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ sessions: [], totalElements: 0 });
+    const page = createPage();
+    const loading = page.loadSessions();
+    page.selectProduct({ productKey: null, productName: "未分類" });
+    await nextTick();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("RUNNING", 20, 0, null);
+    old.resolve(list);
+    await loading;
+    expect(page.page.value.sessions).toEqual([]);
+    expect(page.productFilter.value.productKey).toBeNull();
+    page.selectProduct(null);
+    await nextTick();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("RUNNING", 20, 0);
+  });
+  it("絞り込み未対応では旧一覧と成果を破棄し、解除を案内する", async () => {
+    const page = createPage();
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "Work Management" });
+    await nextTick();
+    await page.loadRecords(firstSession);
+    mocks.getSessions.mockRejectedValueOnce(new AgentWorkProductFilterUnsupportedError());
+    await page.loadSessions();
+    expect(page.page.value).toBeNull();
+    expect(page.selectedSession.value).toBeNull();
+    expect(page.errorMessages.value).toEqual([
+      "接続先で製品の絞り込みを確認できません。絞り込みを解除して表示してください。",
+    ]);
+    expect(mocks.expireSession).not.toHaveBeenCalled();
+  });
+  it("本人変更では製品選択も破棄し、破棄後は製品を選んでも通信しない", async () => {
+    const page = createPage();
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "Work Management" });
+    await nextTick();
+    mocks.userStore.accountId = 2;
+    await nextTick();
+    expect(page.productFilter.value).toBeNull();
+    expect(mocks.getSessions).toHaveBeenLastCalledWith("RUNNING", 20, 0);
+    scope.stop();
+    mocks.getSessions.mockClear();
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "Work Management" });
+    expect(mocks.getSessions).not.toHaveBeenCalled();
+  });
+  it.each([401, 403, 404])("%sでは旧製品の選択・表示も破棄する", async (status) => {
+    const page = createPage();
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "旧参照の製品名" });
+    await nextTick();
+    mocks.getSessions.mockRejectedValueOnce(new AgentWorkApiError(status, null));
+    await page.loadSessions();
+    expect(page.productFilter.value).toBeNull();
+    expect(page.page.value).toBeNull();
+    expect(mocks.expireSession).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+  });
   it("初期表示は実行中の先頭ページを一度取得する", async () => {
     const page = createPage();
     mocks.mounted.forEach((callback) => callback());

@@ -34,6 +34,54 @@ describe("AI作業APIの読取契約", () => {
     ]);
     expect(mocks.getRequest).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    [
+      "WORK_MANAGEMENT",
+      "productKey=WORK_MANAGEMENT",
+      { productKey: "WORK_MANAGEMENT", unclassified: false },
+    ],
+    ["UNASSIGNED", "productKey=UNASSIGNED", { productKey: "UNASSIGNED", unclassified: false }],
+    [null, "unclassified=true", { productKey: null, unclassified: true }],
+  ])(
+    "製品指定%sを完全一致または明示未分類の条件へ変換する",
+    async (productKey, query, productFilter) => {
+      mocks.getRequest.mockResolvedValue(
+        new Response(JSON.stringify({ sessions: [], totalElements: 0, productFilter }), {
+          status: 200,
+        })
+      );
+      const page = await getAgentWorkSessions("FINISHED", 20, 40, productKey);
+      expect(mocks.getRequest).toHaveBeenCalledWith(
+        `/api/v1/agent-sessions?limit=20&offset=40&statusCode=FINISHED&${query}`
+      );
+      expect(page.productFilter).toEqual(productFilter);
+    }
+  );
+  it.each([
+    undefined,
+    null,
+    {},
+    { productKey: "OPTIMUS_MAIN", unclassified: false },
+    { productKey: "WORK_MANAGEMENT", unclassified: true },
+  ])("条件が無視された応答%jを絞り込み済みとして返さない", async (productFilter) => {
+    mocks.getRequest.mockResolvedValue(
+      new Response(
+        JSON.stringify({ sessions: [{ sessionId: "other" }], totalElements: 1, productFilter }),
+        { status: 200 }
+      )
+    );
+    await expect(getAgentWorkSessions(undefined, 20, 0, "WORK_MANAGEMENT")).rejects.toMatchObject({
+      name: "AgentWorkProductFilterUnsupportedError",
+    });
+  });
+  it("未分類指定でも旧応答を全製品と取り違えず拒否する", async () => {
+    mocks.getRequest.mockResolvedValue(
+      new Response(JSON.stringify({ sessions: [], totalElements: 0 }), { status: 200 })
+    );
+    await expect(getAgentWorkSessions(undefined, 20, 0, null)).rejects.toMatchObject({
+      name: "AgentWorkProductFilterUnsupportedError",
+    });
+  });
   it("状態・件数・offsetを本人一覧へ送り欠落配列を空へ正規化する", async () => {
     mocks.getRequest.mockResolvedValue(
       new Response(JSON.stringify({ totalElements: 0 }), { status: 200 })

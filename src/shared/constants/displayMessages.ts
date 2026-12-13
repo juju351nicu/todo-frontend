@@ -8,6 +8,8 @@ export const DISPLAY_MESSAGES = {
     requestFailed: "処理を完了できませんでした。しばらくしてから再度お試しください。",
   },
   agentWork: {
+    productFilterUnsupported:
+      "接続先で製品の絞り込みを確認できません。絞り込みを解除して表示してください。",
     readUnavailable: "AI作業の参照権限または対象を確認してください。",
     loadFailed: "AI作業の記録を取得できませんでした。再読み込みしてください。",
   },

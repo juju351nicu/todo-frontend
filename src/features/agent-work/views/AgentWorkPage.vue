@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nextTick, ref } from "vue";
+import type { AgentWorkProductSelection } from "@/features/agent-work/types/agentWork";
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
 import AgentWorkReportPanel from "@/features/agent-work/components/AgentWorkReportPanel.vue";
 import { useAgentWorkTaskDraft } from "@/features/agent-work/composables/useAgentWorkTaskDraft";
@@ -18,6 +20,8 @@ import StatusAlert from "@/shared/components/StatusAlert.vue";
 const {
   canRead,
   statusFilter,
+  productFilter,
+  selectProduct,
   page,
   records,
   selectedSession,
@@ -39,6 +43,14 @@ const {
   nextRecords,
   previousRecords,
 } = useAgentWorkPage();
+const sessionListHeading = ref<HTMLElement | null>(null);
+/** 条件の切替後は一覧見出しへfocusを移し、レポート内の起点から結果へ進める。 */
+const filterProduct = async (product: AgentWorkProductSelection | null): Promise<void> => {
+  selectProduct(product);
+  await nextTick();
+  sessionListHeading.value?.focus({ preventScroll: true });
+  sessionListHeading.value?.scrollIntoView({ block: "start" });
+};
 const improvement = useAgentWorkTaskDraft(selectedSession);
 const statuses = [
   { value: "RUNNING", label: "実行中・応答待ち" },
@@ -76,8 +88,21 @@ const statuses = [
     <StatusAlert type="info" class="mb-4"
       >AI作業区間の経過時間です。人の実績工数には加算されません。応答待ちの作業は、長い処理中の場合もあります。</StatusAlert
     >
-    <AgentWorkReportPanel @open-records="loadRecords" />
-    <h2 class="mb-4 text-xl font-semibold">作業区間・記録</h2>
+    <AgentWorkReportPanel @open-records="loadRecords" @filter-product="filterProduct" />
+    <h2 ref="sessionListHeading" tabindex="-1" class="mb-4 scroll-mt-6 text-xl font-semibold">
+      作業区間・記録
+    </h2>
+    <div v-if="productFilter" class="mb-4 flex flex-wrap items-center gap-3">
+      <p>
+        対象製品: <strong>{{ productFilter.productName }}</strong>
+      </p>
+      <UButton type="button" color="neutral" variant="outline" @click="filterProduct(null)"
+        >製品の絞り込みを解除</UButton
+      >
+      <p class="w-full text-sm text-muted">
+        上のレポートの開始日範囲はこの一覧には適用しません。状態を選んで全期間の区間を確認できます。
+      </p>
+    </div>
     <UFormField label="状態" class="mb-4 max-w-80"
       ><USelect
         v-model="statusFilter"

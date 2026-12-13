@@ -1,6 +1,18 @@
 /** AI作業区間の状態。FINISHEDはTask完了とは独立する。 */
 export type AgentWorkStatus = "RUNNING" | "FINISHED" | "INTERRUPTED";
 
+/** 一覧へ適用する製品の表示。nullのcodeは製品を申告していない区間を表す。 */
+export interface AgentWorkProductSelection {
+  productKey: string | null;
+  productName: string;
+}
+
+/** Backendの一覧と件数へ実際に適用された製品条件。 */
+export interface AgentWorkProductFilter {
+  productKey?: string | null;
+  unclassified: boolean;
+}
+
 /** 本人が切り替えたAI区間の目的。人実績やprovider稼働時間を表す分類ではない。 */
 export type AgentWorkActivityCode =
   "IMPLEMENTATION" | "INVESTIGATION" | "VERIFICATION" | "DOCUMENTATION";
@@ -39,6 +51,8 @@ export interface AgentWorkSession {
 
 /** 本人かつ現在参照できるProjectのAI作業ページ。 */
 export interface AgentWorkSessionPage {
+  /** 条件指定がある場合の適用確認。旧接続では欠落する。 */
+  productFilter?: AgentWorkProductFilter | null;
   sessions: AgentWorkSession[];
   totalElements: number;
   serverTime: string;

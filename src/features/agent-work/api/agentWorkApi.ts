@@ -5,6 +5,7 @@ import type {
   AgentWorkStatus,
 } from "@/features/agent-work/types/agentWork";
 import type { AgentWorkReport } from "@/features/agent-work/types/agentWorkReport";
+import { DISPLAY_MESSAGES } from "@/shared/constants/displayMessages";
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
 import { ApiError, ensureApiSuccess } from "@/shared/utils/apiError";
@@ -17,6 +18,14 @@ export class AgentWorkApiError extends ApiError {
   }
 }
 
+/** 接続先が製品条件を受理した根拠のない応答を、絞り込み結果として公開しない。 */
+export class AgentWorkProductFilterUnsupportedError extends Error {
+  constructor() {
+    super(DISPLAY_MESSAGES.agentWork.productFilterUnsupported);
+    this.name = "AgentWorkProductFilterUnsupportedError";
+  }
+}
+
 /** HTTP失敗をfeature例外へ変換する。成功本文は消費しない。 */
 const ensureSuccess = (response: Response): Promise<void> =>
   ensureApiSuccess(response, (status, body) => new AgentWorkApiError(status, body));
@@ -26,19 +35,35 @@ const ensureSuccess = (response: Response): Promise<void> =>
  * @param status 状態filter。undefinedは全状態
  * @param limit ページ件数。1〜100
  * @param offset 読み飛ばす件数。0〜100000
+ * @param productKey undefinedは全製品、nullは未分類、文字列は保存されたcodeの完全一致
  * @returns 開始時刻・UUID降順の作業とBackend基準時刻
  * @throws AgentWorkApiError 認証・参照範囲・入力・通信先のHTTPエラー
+ * @throws AgentWorkProductFilterUnsupportedError 接続先の適用条件が指定条件と一致しない場合
  */
 export const getAgentWorkSessions = async (
   status: AgentWorkStatus | undefined,
   limit: number,
-  offset: number
+  offset: number,
+  productKey?: string | null
 ): Promise<AgentWorkSessionPage> => {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (status) query.set("statusCode", status);
+  if (productKey === null) query.set("unclassified", "true");
+  else if (productKey !== undefined) query.set("productKey", productKey);
   const response = await HttpClient.getRequest(`/api/v1/agent-sessions?${query}`);
   await ensureSuccess(response);
   const payload = (await response.json()) as AgentWorkSessionPage;
+  if (productKey !== undefined) {
+    const applied = payload.productFilter;
+    if (
+      !applied ||
+      typeof applied !== "object" ||
+      applied.unclassified !== (productKey === null) ||
+      (productKey === null ? applied.productKey != null : applied.productKey !== productKey)
+    ) {
+      throw new AgentWorkProductFilterUnsupportedError();
+    }
+  }
   return { ...payload, sessions: payload.sessions ?? [] };
 };
 

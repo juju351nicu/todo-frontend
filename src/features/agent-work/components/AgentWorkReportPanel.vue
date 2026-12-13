@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
-import type { AgentWorkSession } from "@/features/agent-work/types/agentWork";
+import type {
+  AgentWorkProductSelection,
+  AgentWorkSession,
+} from "@/features/agent-work/types/agentWork";
 import { ROUTE_NAMES } from "@/app/router/routeNames";
 import { useAgentWorkReport } from "@/features/agent-work/composables/useAgentWorkReport";
 import { buildAgentWorkActivityRows } from "@/features/agent-work/utils/agentWorkReport";
@@ -11,7 +14,10 @@ import {
 import StatusAlert from "@/shared/components/StatusAlert.vue";
 import ProgressMeasurementScore from "@/shared/components/ProgressMeasurementScore.vue";
 
-const emit = defineEmits<{ openRecords: [session: AgentWorkSession] }>();
+const emit = defineEmits<{
+  openRecords: [session: AgentWorkSession];
+  filterProduct: [product: AgentWorkProductSelection];
+}>();
 
 const { canRead, dateFrom, dateTo, report, isLoading, errorMessages, load } = useAgentWorkReport();
 const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFACTOR: "リファクタリング" };
@@ -55,6 +61,20 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
       <UCard v-for="product in report.products" :key="product.productKey ?? '__unclassified'">
         <template #header
           ><h3 class="text-lg font-semibold">{{ product.productName }}</h3></template
+        >
+        <UButton
+          type="button"
+          color="neutral"
+          variant="outline"
+          class="mb-3"
+          :aria-label="`${product.productName}の区間一覧へ絞り込む`"
+          @click="
+            emit('filterProduct', {
+              productKey: product.productKey,
+              productName: product.productName,
+            })
+          "
+          >この製品の区間一覧を見る</UButton
         >
         <p class="mb-4 text-sm text-muted">
           作業記録 {{ product.recordCount }}件・{{ product.sessions.length }}区間

@@ -832,6 +832,12 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 正式計測の「採点内訳」は、AI作業レポートとTask実行比較で共通の`ProgressMeasurementScore`を使う。API境界で任意の保存点を検証し、配点・獲得点・未獲得点を標準Progressで表示する。0点から未着手は推測せず、旧Response・欠落・未対応を0点で補わない。正式進捗はraw合計から再計算しない。展開は通信や更新を行わず、Optimus Main/EDI共通の移行指標とWork Managementの改善を区別する。
 
 
+### 製品ごとの区間一覧
+
+製品別レポートの「この製品の区間一覧を見る」は、下の区間一覧へ保存codeの完全一致条件を設定し、結果見出しへfocusを移す。未分類はnullのcode、全製品は選択なしとして区別する。状態filterは維持し、レポートの開始日範囲は一覧へ適用しない。対象製品・期間の違いと解除を一覧へ表示する。
+
+`getAgentWorkSessions`はHTTPのproductKey/unclassifiedと適用されたproductFilterを照合し、旧接続や不一致を絞り込み済みとして返さない。`useAgentWorkPage`は製品変更でページ/成果と古い応答を失効させ、認証・参照範囲変更では製品名も破棄する。通信失敗は同じ条件の直前表示を維持する。レポートの集計、正式計測、Taskや人実績を書き換えず、pollingを追加しない。Backendの契約は[AI作業設計](../../todo-backend/docs/agent-work-session-design.md)を参照する。
+
 ### 検証条件の表示
 
 任意の`verificationContext`を記録の詳細と製品別レポートで共通の`AgentWorkVerificationDetails`へ渡す。`verificationContext` utilityは範囲の表示名と条件・制限の行を共用し、改善Taskの下書きにも同じ文字列を引き継ぐ。未記録を本文から分類せず、将来の未知codeは「不明な検証範囲」と表示する。本文をHTMLとして実行しない。下書きの既存文字上限・省略案内・元記録IDを維持する。情報表示は共通themeのneutral Badgeを使用し、検証成功の判定色は付けない。browserは合成APIの表示・下書き導線を確認し、実DBの保存・再送はBackend/MySQL/実MCPで別に検証する。

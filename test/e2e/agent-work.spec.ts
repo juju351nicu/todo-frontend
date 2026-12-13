@@ -740,3 +740,184 @@ test("元記録の検証条件を改善Taskの下書きと入力へ保持する"
   );
   expect(fixture.created).toHaveLength(0);
 });
+
+/** 製品条件の適用・未分類・件数とページを再現する。保存系APIは使用しない。 */
+const mockProductSessionPages = async (
+  page: Page,
+  options: { unsupported?: boolean; delayed?: boolean } = {}
+) => {
+  const queries: URLSearchParams[] = [];
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  let release: (() => void) | undefined;
+  const blocked = options.delayed
+    ? new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    : Promise.resolve();
+  await page.route("**/api/v1/agent-sessions?*", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const productKey = query.get("productKey"),
+      unclassified = query.get("unclassified") === "true";
+    if (productKey && options.delayed) await blocked;
+    const selected = productKey !== null || unclassified;
+    const filtered =
+      query.get("statusCode") === "FINISHED"
+        ? [{ ...SESSIONS[0]!, threadLabel: "WM終了区間", statusCode: "FINISHED", endedAt: NOW }]
+        : Array.from({ length: 21 }, (_, index) => ({
+            ...SESSIONS[0]!,
+            sessionId: `wm-session-${index}`,
+            threadLabel: `WM区間${index + 1}`,
+          }));
+    const candidates =
+      !selected || options.unsupported
+        ? query.get("statusCode") === "FINISHED"
+          ? []
+          : SESSIONS
+        : unclassified
+          ? [SESSIONS[1]!]
+          : filtered;
+    const offset = Number(query.get("offset") ?? 0),
+      limit = Number(query.get("limit") ?? 20);
+    const sessions = candidates.slice(offset, offset + limit).map((session) =>
+      selected && !options.unsupported && !unclassified
+        ? {
+            ...session,
+            workProfile: {
+              productKey,
+              productName: "Work Management",
+              activityCode: "IMPLEMENTATION",
+              workGuidance: "検証",
+              activityMillis: {
+                IMPLEMENTATION: 0,
+                INVESTIGATION: 0,
+                VERIFICATION: 0,
+                DOCUMENTATION: 0,
+              },
+            },
+          }
+        : session
+    );
+    await route.fulfill({
+      headers: {
+        "access-control-allow-origin": "http://localhost:8081",
+        "access-control-allow-credentials": "true",
+      },
+      json: {
+        sessions,
+        totalElements: candidates.length,
+        serverTime: NOW,
+        ...(selected && !options.unsupported
+          ? { productFilter: { productKey, unclassified } }
+          : {}),
+      },
+    });
+  });
+  return { queries, problems, release: () => release?.() };
+};
+
+test("製品レポートから区間一覧へ進み、状態・paging・解除を組み合わせる", async ({ page }) => {
+  await mockApplication(page, { report: true });
+  const { queries, problems } = await mockProductSessionPages(page);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/v1/") && !["GET", "OPTIONS"].includes(request.method()))
+      writes.push(request.method());
+  });
+  await page.goto("/agent-work");
+  const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+  await expect(report.getByRole("heading", { name: "Work Management", exact: true })).toBeVisible();
+  const before = await report.innerText();
+  await page
+    .getByRole("button", { name: "Work Managementの区間一覧へ絞り込む", exact: true })
+    .click();
+  const heading = page.getByRole("heading", { name: "作業区間・記録", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("heading", { name: "WM区間1", exact: true })).toBeVisible();
+  await expect(page.getByText("21件区間・更新", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "次へ", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "WM区間21", exact: true })).toBeVisible();
+  expect(queries.at(-1)!.get("productKey")).toBe("WORK_MANAGEMENT");
+  expect(queries.at(-1)!.get("offset")).toBe("20");
+  await page.getByLabel("状態", { exact: true }).click();
+  await page.getByRole("option", { name: "終了", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "WM終了区間", exact: true })).toBeVisible();
+  expect(queries.at(-1)!.get("offset")).toBe("0");
+  expect(queries.at(-1)!.get("statusCode")).toBe("FINISHED");
+  await page.getByRole("button", { name: "製品の絞り込みを解除", exact: true }).click();
+  await expect(heading).toBeFocused();
+  expect(queries.at(-1)!.has("productKey")).toBe(false);
+  expect(queries.at(-1)!.has("unclassified")).toBe(false);
+  expect(queries.at(-1)!.get("statusCode")).toBe("FINISHED");
+  await page.getByLabel("状態", { exact: true }).click();
+  await page.getByRole("option", { name: "実行中・応答待ち", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toBeVisible();
+  expect(await report.innerText()).toBe(before);
+  expect(writes).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test("390pxで製品選択をkeyboardから行い、未分類と全製品を区別する", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApplication(page, { report: true });
+  const { queries, problems } = await mockProductSessionPages(page);
+  await page.goto("/agent-work");
+  const trigger = page.getByRole("button", { name: "未分類の区間一覧へ絞り込む", exact: true });
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(page.getByRole("heading", { name: "作業区間・記録", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "DINOS調査", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toHaveCount(0);
+  expect(queries.at(-1)!.get("unclassified")).toBe("true");
+  expect(queries.at(-1)!.has("productKey")).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("product-filter-mobile.png") });
+  await page.getByRole("button", { name: "製品の絞り込みを解除", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("製品条件を無視する接続先では絞り込み結果を表示せず、解除で戻れる", async ({ page }) => {
+  await mockApplication(page, { report: true });
+  const { problems } = await mockProductSessionPages(page, { unsupported: true });
+  await page.goto("/agent-work");
+  await page
+    .getByRole("button", { name: "Work Managementの区間一覧へ絞り込む", exact: true })
+    .click();
+  await expect(
+    page.getByText("接続先で製品の絞り込みを確認できません。絞り込みを解除して表示してください。", {
+      exact: true,
+    })
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "製品の絞り込みを解除", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("製品の検索中に解除しても古い完了でその製品へ戻らない", async ({ page }) => {
+  await mockApplication(page, { report: true });
+  const { queries, problems, release } = await mockProductSessionPages(page, { delayed: true });
+  await page.goto("/agent-work");
+  await page
+    .getByRole("button", { name: "Work Managementの区間一覧へ絞り込む", exact: true })
+    .click();
+  await expect.poll(() => queries.some((query) => query.has("productKey"))).toBe(true);
+  await page.getByRole("button", { name: "製品の絞り込みを解除", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toBeVisible();
+  const completed = page.waitForResponse((response) =>
+    new URL(response.url()).searchParams.has("productKey")
+  );
+  release();
+  await (await completed).finished();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  await expect(page.getByRole("heading", { name: "WM区間1", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
