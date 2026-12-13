@@ -184,6 +184,7 @@ const mockApplication = async (
     report?: boolean;
     truncated?: boolean;
     recordVerificationContext?: boolean;
+    artifactText?: string;
     score?: "saved" | "zero" | "full" | "invalid";
   } = {}
 ) => {
@@ -359,7 +360,7 @@ const mockApplication = async (
             kind: "VERIFICATION",
             summary: "検証結果を保存しました",
             verification: "<img src=x onerror=alert(1)>",
-            artifacts: "https://example.invalid/do-not-fetch",
+            artifacts: options.artifactText ?? "https://example.invalid/do-not-fetch",
             gitHead: null,
             recordedAt: NOW,
           },
@@ -407,6 +408,74 @@ test("並行する案件・応答待ち・成果を表示し参照本文をHTML�
   expect(external).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("ai-work-desktop.png"), fullPage: true });
 });
+
+for (const width of [1280, 390]) {
+  test(`保存した成果資料URLを記録と製品レポートから開き、原文を下書きへ保つ（${width}px）`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const commitUrl = `https://github.com/example/work-management/commit/${"a".repeat(40)}`;
+    const artifacts = `変更先:\n${commitUrl}。\nローカル資料: /workspace/results/検証.txt\njavascript:alert(1)\n<img src=x onerror=alert(2)>`;
+    const referenceRequests: string[] = [];
+    await page.context().route("https://example.invalid/**", async (route) => {
+      referenceRequests.push(route.request().url());
+      await route.fulfill({ body: "synthetic reference", contentType: "text/plain" });
+    });
+    const fixture = await mockApplication(page, {
+      report: true,
+      artifactText: artifacts,
+      creatable: true,
+    });
+    await page.goto("/agent-work");
+    const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+    const reference = report.getByRole("link", {
+      name: "https://example.invalid/never-fetch",
+      exact: true,
+    });
+    await expect(reference).toHaveAttribute("href", "https://example.invalid/never-fetch");
+    await expect(reference).toHaveAttribute("target", "_blank");
+    await expect(reference).toHaveAttribute("rel", /noopener/);
+    await expect(reference).toHaveAttribute("rel", /noreferrer/);
+    expect(referenceRequests).toEqual([]);
+    if (width === 1280) {
+      const opened = page.context().waitForEvent("page");
+      await reference.focus();
+      await reference.press("Enter");
+      const referencePage = await opened;
+      await expect(referencePage).toHaveURL("https://example.invalid/never-fetch");
+      await referencePage.close();
+      expect(referenceRequests).toEqual(["https://example.invalid/never-fetch"]);
+      await expect(page).toHaveURL(/\/agent-work$/);
+    }
+    await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
+    const records = page.getByRole("dialog");
+    const commit = records.getByRole("link", { name: commitUrl, exact: true });
+    await expect(commit).toHaveAttribute("href", commitUrl);
+    await commit.focus();
+    await expect(commit).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(commit).toBeFocused();
+    expect(await records.locator(".agent-work-evidence").textContent()).toBe(artifacts);
+    await expect(records.locator("img")).toHaveCount(0);
+    await expect(records.locator('a[href^="javascript:"]')).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`artifact-links-${width}.png`),
+      animations: "disabled",
+    });
+    await records.getByRole("button", { name: "改善Taskの下書きを作る" }).click();
+    const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
+    await expect
+      .poll(() => draft.getByRole("textbox", { name: /^改善Taskの詳細\*?$/ }).inputValue())
+      .toContain(artifacts);
+    expect(fixture.created).toEqual([]);
+    await draft.getByRole("button", { name: "キャンセル", exact: true }).click();
+    expect(fixture.created).toEqual([]);
+  });
+}
 
 test("状態filterで終了済みの空一覧へ切り替える", async ({ page }) => {
   await mockApplication(page);

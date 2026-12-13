@@ -2,6 +2,7 @@
 import { nextTick, ref } from "vue";
 import type { AgentWorkProductSelection } from "@/features/agent-work/types/agentWork";
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
+import AgentWorkEvidenceText from "@/features/agent-work/components/AgentWorkEvidenceText.vue";
 import AgentWorkReportPanel from "@/features/agent-work/components/AgentWorkReportPanel.vue";
 import { useAgentWorkTaskDraft } from "@/features/agent-work/composables/useAgentWorkTaskDraft";
 import TaskDraftPreparationDialog from "@/features/task/components/TaskDraftPreparationDialog.vue";
@@ -209,9 +210,7 @@ const statuses = [
             </p>
             <AgentWorkVerificationDetails :context="record.verificationContext" />
             <h3 v-if="record.artifacts" class="mt-4 font-semibold">根拠・資料</h3>
-            <p v-if="record.artifacts" class="whitespace-pre-wrap wrap-anywhere">
-              {{ record.artifacts }}
-            </p>
+            <AgentWorkEvidenceText v-if="record.artifacts" :text="record.artifacts" />
             <UButton
               v-if="improvement.canPrepare.value"
               class="mt-4"

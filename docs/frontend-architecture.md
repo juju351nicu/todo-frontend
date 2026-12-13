@@ -810,7 +810,9 @@ APIのRequest / Responseを変更する場合は、Backendの`/v3/api-docs`ま�
 
 `features/agent-work`と`/agent-work`を追加した。TASK_READを持つ本人だけにメニューを表示し、最終認可と公開範囲はBackendへ委ねる。状態filter・ページ、最終応答・応答待ち、成果ページを`useAgentWorkPage`ひとつで管理する。所有tokenを画面やWeb Storageへ持ち込まず、開始・終了は作業を所有するCodexがMCPで行う。
 
-明示再読込と画面復帰時だけ更新し、定期pollingしない。表示の経過秒と応答待ちはBackendのsnapshotを使い、人の工数へ加算しない。別作業への切替、Dialog close、account変更、401・403・404、画面破棄では先行応答を失効させる。通信失敗は同じ検索の直前表示を保持する。成果本文と参照先はtextとして描画し、自動実行・外部取得・HTML描画しない。
+明示再読込と画面復帰時だけ更新し、定期pollingしない。表示の経過秒と応答待ちはBackendのsnapshotを使い、人の工数へ加算しない。別作業への切替、Dialog close、account変更、401・403・404、画面破棄では先行応答を失効させる。通信失敗は同じ検索の直前表示を保持する。成果本文はtextとして描画し、自動実行・外部取得・HTML描画しない。
+
+作業記録と製品別レポートの資料は`AgentWorkEvidenceText`を共有する。`splitEvidenceLinks`は原文・改行を保持して明記されたHTTP(S) URLだけを標準ULinkへ渡し、文末記号と対応する括弧を区別する。不正URL・資格情報・制御文字や他schemeはtextのまま表示する。Linkはprefetchを無効にし、利用者の選択で別タブへ開く（noopener/noreferrer）。Git HEADやworkspaceからURLを推測せず、MCPの成果資料には実装commitや検証資料のURLを明記する。Task下書きは保存された原文を使い、文字数上限と省略案内を保持する。Backend/MCP/DBの契約は変更しない。
 
 AI作業のbrowser契約は`npm run test:e2e:agent-work`で実行する。合成SessionとAPI応答を使う6ケースで、案件・応答待ち・成果text・状態filter・空一覧・mobile幅・401・権限なしを確認する。既存の`E2E_SKIP_DATABASE_FIXTURE=true`を指定するため実DBへfixtureを追加せず、認証情報を保存しない。実ServiceとSQL・再送・並行処理はBackendのHTTP／MySQL／実STDIOを正本とする。
 
