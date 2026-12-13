@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { productCatalog } from "../../product/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { effectScope } from "vue";
+import { effectScope, ref } from "vue";
 import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { useUserStore } from "@/features/auth/stores/user";
+import { useImprovementDraftStore } from "@/features/improvement/stores/improvementDraft";
+import { UNASSIGNED_PRODUCT } from "@/features/product/utils/product";
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
 import { ImprovementApiError } from "@/features/improvement/api/improvementApi";
 
@@ -62,9 +64,9 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 let scope, user;
-const setupPage = async () => {
+const setupPage = async (readDraftKey, clearDraftLink) => {
   scope = effectScope();
-  const state = scope.run(useImprovementPage);
+  const state = scope.run(() => useImprovementPage(undefined, readDraftKey, clearDraftLink));
   await state.loadProjects();
   state.projectId.value = 1;
   await flushPromises();
@@ -380,4 +382,115 @@ describe("課題登録と現在の製品の同時保存", () => {
     expect(state.creation.errorMessages.value.join()).toContain("製品一覧を更新");
     expect(state.creation.isOpen.value).toBe(true);
   });
+});
+
+const sourceDraft = {
+  title: "AI記録の改善",
+  detail: "元の作業製品: Optimus Main",
+  evidence: "保存された根拠",
+  wasTruncated: false,
+};
+describe("本人のAI記録を改善課題へ引き継ぐ", () => {
+  it("取得だけでは開閉・POSTせず、明示操作後は元製品を登録先製品にしない", async () => {
+    const store = useImprovementDraftStore();
+    const key = store.createDraft(sourceDraft);
+    mocks.getImprovements.mockResolvedValue({
+      ...currentPage(),
+      productCatalog: productCatalog(),
+      productKeysByImprovementId: {},
+    });
+    const state = await setupPage(() => key);
+    expect(state.creation.isOpen.value).toBe(false);
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(state.creation.sourceDraft.value).toEqual(sourceDraft);
+    state.productFilter.value = "OPTIMUS_MAIN";
+    await flushPromises();
+    expect(state.productFilter.value).toBe("OPTIMUS_MAIN");
+    state.creation.open();
+    expect(state.creation.initialDraft.value).toEqual(sourceDraft);
+    expect(state.creation.initialProductKey.value).toBe(UNASSIGNED_PRODUCT);
+  });
+  it("Project変更では元入力を再確認でき、明示取消では破棄する", async () => {
+    const store = useImprovementDraftStore();
+    const key = store.createDraft(sourceDraft);
+    const state = await setupPage(() => key);
+    state.creation.open();
+    state.projectId.value = 2;
+    await flushPromises();
+    expect(state.creation.isOpen.value).toBe(false);
+    expect(store.peekDraft(key)).toEqual(sourceDraft);
+    state.creation.open();
+    expect(state.creation.initialDraft.value).toEqual(sourceDraft);
+    state.creation.cancel();
+    expect(store.peekDraft(key)).toBeNull();
+    expect(state.creation.draftUnavailable.value).toBe(false);
+  });
+  it("通信失敗では保持して同じcommandで再送し、受理後は再利用しない", async () => {
+    const store = useImprovementDraftStore();
+    const key = store.createDraft(sourceDraft);
+    const state = await setupPage(() => key);
+    state.creation.open();
+    mocks.record.mockRejectedValueOnce(new Error("offline"));
+    await state.creation.save(submission(state));
+    expect(store.peekDraft(key)).toEqual(sourceDraft);
+    mocks.getImprovements.mockResolvedValue(currentPage([issue]));
+    await state.creation.save(submission(state));
+    expect(mocks.record.mock.calls[0]).toEqual(mocks.record.mock.calls[1]);
+    expect(store.peekDraft(key)).toBeNull();
+    expect(state.creation.draftUnavailable.value).toBe(false);
+  });
+  it("query切替で前の入力期間を失効させ、新しい下書きを保持する", async () => {
+    const store = useImprovementDraftStore();
+    const key = ref(store.createDraft(sourceDraft));
+    const state = await setupPage(() => key.value);
+    state.creation.open();
+    const old = submission(state);
+    key.value = store.createDraft({ ...sourceDraft, title: "次の記録" });
+    expect(state.creation.isOpen.value).toBe(false);
+    await state.creation.save(old);
+    expect(mocks.record).not.toHaveBeenCalled();
+    state.creation.open();
+    expect(state.creation.initialDraft.value.title).toBe("次の記録");
+  });
+  it("他のkeyや再読み込みで本文がなければ欠落を案内し、自動POSTしない", async () => {
+    const state = await setupPage(() => "unknown");
+    expect(state.creation.sourceDraft.value).toBeNull();
+    expect(state.creation.draftUnavailable.value).toBe(true);
+    state.creation.open();
+    expect(state.creation.initialDraft.value).toBeNull();
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
+});
+
+it("確認済みの下書き識別子を除いても、保存結果の詳細と通知を閉じない", async () => {
+  const store = useImprovementDraftStore();
+  const key = ref(store.createDraft(sourceDraft));
+  const clearLink = vi.fn((expected) => {
+    expect(key.value).toBe(expected);
+    key.value = undefined;
+  });
+  const state = await setupPage(() => key.value, clearLink);
+  state.creation.open();
+  mocks.getImprovements.mockResolvedValue(currentPage([issue]));
+  await state.creation.save(submission(state));
+  expect(clearLink).toHaveBeenCalledTimes(1);
+  expect(state.selectedImprovement.value.improvementId).toBe(issue.improvementId);
+  expect(state.noticeMessage.value).toContain("記録しました");
+  expect(state.creation.draftUnavailable.value).toBe(false);
+});
+
+it("取消は本人のURL識別子を除き、新しい手入力へ出所を残さない", async () => {
+  const store = useImprovementDraftStore();
+  const key = ref(store.createDraft(sourceDraft));
+  const clearLink = vi.fn(() => {
+    key.value = undefined;
+  });
+  const state = await setupPage(() => key.value, clearLink);
+  state.creation.open();
+  state.creation.cancel();
+  expect(clearLink).toHaveBeenCalledTimes(1);
+  expect(state.creation.draftUnavailable.value).toBe(false);
+  state.creation.open();
+  expect(state.creation.initialDraft.value).toBeNull();
+  expect(mocks.record).not.toHaveBeenCalled();
 });

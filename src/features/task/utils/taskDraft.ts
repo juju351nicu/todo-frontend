@@ -3,10 +3,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from "@/features/task/constants/taskLimits";
 import type { PreparedTaskDraft } from "@/features/task/types/taskDraft";
-
-/** UTF-16の入力上限を守り、切断位置の孤立した上位surrogateを残さない。 */
-const shorten = (text: string, length: number): string =>
-  text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "");
+import { shortenText } from "@/shared/utils/shortenText";
 
 /**
  * Taskの入力上限へ収め、出所を本文の先頭へ保つ。HTMLや参照先を実行しない。
@@ -18,7 +15,7 @@ export const buildPreparedTaskDraft = (
   source: string,
   body: string
 ): PreparedTaskDraft => {
-  const title = shorten(titleText, TASK_TITLE_MAX_LENGTH);
-  const detail = source + shorten(body, Math.max(0, TASK_DETAIL_MAX_LENGTH - source.length));
+  const title = shortenText(titleText, TASK_TITLE_MAX_LENGTH);
+  const detail = source + shortenText(body, Math.max(0, TASK_DETAIL_MAX_LENGTH - source.length));
   return { title, detail, wasTruncated: title !== titleText || detail !== source + body };
 };

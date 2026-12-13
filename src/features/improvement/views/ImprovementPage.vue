@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ROUTE_NAMES } from "@/app/router/routeNames";
 import {
   readImprovementLink,
@@ -20,8 +20,16 @@ import TaskDraftPreparationDialog from "@/features/task/components/TaskDraftPrep
 import { formatJstDateTime } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
 import EvidenceText from "@/shared/components/EvidenceText.vue";
+import { IMPROVEMENT_DRAFT_QUERY_KEY } from "@/features/improvement/utils/improvementDraft";
 
 const route = useRoute();
+const router = useRouter();
+/** 完了した入力の識別子だけを取り除き、保存済みの本文を再読込で失った下書きとして案内しない。 */
+const clearDraftLink = (key: string): void => {
+  if (route.query[IMPROVEMENT_DRAFT_QUERY_KEY] !== key) return;
+  const { [IMPROVEMENT_DRAFT_QUERY_KEY]: _improvementDraft, ...query } = route.query;
+  void router.replace({ query });
+};
 const {
   canRead,
   creation,
@@ -58,8 +66,12 @@ const {
   closeDetail,
   handleDetailVisibility,
   prepareTask,
-} = useImprovementPage(() =>
-  route.name === ROUTE_NAMES.improvements ? readImprovementLink(route.query) : { kind: "none" }
+} = useImprovementPage(
+  () =>
+    route.name === ROUTE_NAMES.improvements ? readImprovementLink(route.query) : { kind: "none" },
+  () =>
+    route.name === ROUTE_NAMES.improvements ? route.query[IMPROVEMENT_DRAFT_QUERY_KEY] : undefined,
+  clearDraftLink
 );
 const statuses = [
   { value: "ALL", label: "すべて" },
@@ -83,7 +95,7 @@ const statuses = [
           v-if="creation.canOpen.value"
           :disabled="isEditorBusy || isLoading"
           @click="creation.open"
-          >改善課題を記録</UButton
+          >{{ creation.sourceDraft.value ? "AI記録の下書きを開く" : "改善課題を記録" }}</UButton
         >
         <UButton
           v-if="canRead"
@@ -99,6 +111,12 @@ const statuses = [
       >改善課題の閲覧にはTaskとProjectの参照権限が必要です。</StatusAlert
     >
     <template v-else>
+      <StatusAlert v-if="creation.sourceDraft.value" type="info" class="mb-4">
+        AI記録の下書きがあります。登録先Projectを選んで入力を開き、課題の種類と記録する製品を確認してください。元の作業製品は出所として引き継ぎます。
+      </StatusAlert>
+      <StatusAlert v-else-if="creation.draftUnavailable.value" type="warning" class="mb-4">
+        下書きが見つかりません。AI作業からもう一度開いてください。
+      </StatusAlert>
       <StatusAlert v-if="errorMessages.length" type="error" class="mb-4"
         ><p v-for="message in errorMessages" :key="message">{{ message }}</p></StatusAlert
       >
@@ -264,6 +282,7 @@ const statuses = [
             :is-busy="creation.isBusy.value"
             :products="productCatalog?.products"
             :initial-product-key="creation.initialProductKey.value"
+            :initial-draft="creation.initialDraft.value"
             :error-messages="creation.errorMessages.value"
             @save="creation.save"
             @cancel="creation.cancel"

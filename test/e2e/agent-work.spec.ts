@@ -193,6 +193,8 @@ const mockApplication = async (
   } = {}
 ) => {
   const created: Record<string, unknown>[] = [];
+  const createdImprovements: Record<string, unknown>[] = [];
+  let savedImprovement: Record<string, unknown> | null = null;
   let sessionExpired = false;
   let savedTask: Record<string, unknown> | null = null;
   const project = {
@@ -388,6 +390,46 @@ const mockApplication = async (
       body = { projects: [project] };
     } else if (url.pathname === "/api/v1/projects/3") {
       body = project;
+    } else if (url.pathname === "/api/v1/projects/3/improvements") {
+      if (route.request().method() === "POST") {
+        const input = route.request().postDataJSON() as Record<string, unknown>;
+        createdImprovements.push(input);
+        savedImprovement = {
+          ...input,
+          improvementId: 801,
+          projectId: 3,
+          statusCode: "OPEN",
+          resolution: "",
+          createdAt: NOW,
+          updatedAt: NOW,
+          version: 0,
+        };
+        body = savedImprovement;
+      } else {
+        body = {
+          improvements: savedImprovement ? [savedImprovement] : [],
+          nextBeforeId: null,
+          statusUpdatableImprovementIds: [],
+          productUpdatableImprovementIds: [],
+          productKeysByImprovementId: savedImprovement
+            ? { 801: savedImprovement.productKey ?? "UNASSIGNED" }
+            : {},
+          productCatalog: {
+            canManage: false,
+            products: [
+              ["WORK_MANAGEMENT", "Work Management"],
+              ["OPTIMUS_MAIN", "Optimus Main"],
+            ].map(([productKey, displayName]) => ({
+              projectId: 3,
+              productKey,
+              displayName,
+              active: true,
+              version: 0,
+              updatedAt: NOW,
+            })),
+          },
+        };
+      }
     } else if (url.pathname === "/api/v1/projects/3/board") {
       body = {
         projectId: 3,
@@ -443,7 +485,7 @@ const mockApplication = async (
     }
     await route.fulfill({ json: body, headers });
   });
-  return { created };
+  return { created, createdImprovements };
 };
 
 test("並行する案件・応答待ち・成果を表示し参照本文をHTMLとして実行しない", async ({
@@ -785,6 +827,7 @@ test("参照権限だけの利用者には改善Taskの作成を表示しない"
   await page.goto("/agent-work");
   await page.getByRole("button", { name: "Optimus移行の作業記録・検証を見る" }).click();
   await expect(page.getByRole("button", { name: "改善Taskの下書きを作る" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "改善課題の下書きを作る" })).toHaveCount(0);
 });
 
 for (const width of [320, 1280]) {
@@ -1203,5 +1246,93 @@ test("元の作業製品と変更根拠を別ProjectのTask下書きへ保持し
   await expect(editor.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
     /AI作業の記録: #1/
   );
+  expect(fixture.created).toEqual([]);
+});
+
+test("AI記録からDBの改善課題の下書きを開く", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockApplication(page, {
+    creatable: true,
+    draftContext: true,
+    recordVerificationContext: true,
+  });
+  const external: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).hostname === "example.invalid") external.push(request.url());
+  });
+  await page.goto("/agent-work");
+  await page
+    .getByRole("button", { name: "Optimus移行の作業記録・検証を見る", exact: true })
+    .click();
+  await page.getByRole("button", { name: "改善課題の下書きを作る", exact: true }).click();
+  await expect(page).toHaveURL(/\/improvements\?improvementDraft=[0-9a-f-]+$/);
+  await expect(page.getByText(/AI記録の下書きがあります/)).toBeVisible();
+  expect(fixture.createdImprovements).toEqual([]);
+  expect(fixture.created).toEqual([]);
+  await page.getByRole("combobox", { name: "参照するProject", exact: true }).click();
+  await page.getByRole("option", { name: "Work Management (WM)", exact: true }).click();
+  await page.getByRole("button", { name: "AI記録の下書きを開く", exact: true }).click();
+  const form = page.getByRole("form", { name: "改善課題の新規登録", exact: true });
+  await expect(form.getByRole("textbox", { name: /^件名/ })).toHaveValue(
+    "[改善] フォーム公開APIを整理する"
+  );
+  await expect(form.getByRole("textbox", { name: /^現象・期待する動作/ })).toHaveValue(
+    /元の作業製品: Optimus Main（OPTIMUS_MAIN）/
+  );
+  await expect(form.getByRole("textbox", { name: /^再現条件・根拠/ })).toHaveValue(/実DBは未検証/);
+  await expect(form.getByRole("combobox", { name: "記録する製品", exact: true })).toContainText(
+    "未分類"
+  );
+  await form.getByRole("combobox", { name: "記録する製品", exact: true }).click();
+  await page.getByRole("option", { name: "Work Management", exact: true }).click();
+  await form.getByRole("combobox", { name: /^課題の種類/ }).click();
+  await page.getByRole("option", { name: "機能要望", exact: true }).click();
+  await form.getByRole("textbox", { name: /^件名/ }).fill("AI記録から改善課題に記録する");
+  expect(fixture.createdImprovements).toEqual([]);
+  await form.getByRole("button", { name: "改善課題を保存", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+  await expect(detail).toBeVisible();
+  await expect(detail.getByText("対象製品: Work Management", { exact: true })).toBeVisible();
+  await expect(detail.getByText(/元の作業製品: Optimus Main（OPTIMUS_MAIN）/)).toBeVisible();
+  expect(fixture.createdImprovements).toHaveLength(1);
+  expect(fixture.createdImprovements[0]).toMatchObject({
+    productKey: "WORK_MANAGEMENT",
+    kind: "FEATURE",
+    title: "AI記録から改善課題に記録する",
+    detail: expect.stringContaining("AI作業の記録: #1"),
+    evidence: expect.stringContaining("<img src=x onerror=alert(1)>"),
+  });
+  expect(fixture.createdImprovements[0]).not.toHaveProperty("projectId");
+  expect(fixture.created).toEqual([]);
+  expect(external).toEqual([]);
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/improvements$/);
+  await page.reload();
+  await expect(page.getByText(/下書きが見つかりません/)).toHaveCount(0);
+  await page.getByRole("combobox", { name: "参照するProject", exact: true }).click();
+  await page.getByRole("option", { name: "Work Management (WM)", exact: true }).click();
+  await expect(page.getByText("AI記録から改善課題に記録する", { exact: true })).toBeVisible();
+  expect(fixture.createdImprovements).toHaveLength(1);
+  expect(fixture.created).toEqual([]);
+});
+
+test("AI記録からの改善課題下書きを取り消しても登録しない", async ({ page }) => {
+  const fixture = await mockApplication(page, { creatable: true, draftContext: true });
+  await page.goto("/agent-work");
+  await page
+    .getByRole("button", { name: "Optimus移行の作業記録・検証を見る", exact: true })
+    .click();
+  await page.getByRole("button", { name: "改善課題の下書きを作る", exact: true }).click();
+  await page.getByRole("combobox", { name: "参照するProject", exact: true }).click();
+  await page.getByRole("option", { name: "Work Management (WM)", exact: true }).click();
+  await page.getByRole("button", { name: "AI記録の下書きを開く", exact: true }).click();
+  const form = page.getByRole("form", { name: "改善課題の新規登録", exact: true });
+  await form.getByRole("button", { name: "登録を取り消す", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page).toHaveURL(/\/improvements$/);
+  await expect(page.getByText(/AI記録の下書きがあります/)).toHaveCount(0);
+  await page.getByRole("button", { name: "改善課題を記録", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: /^件名/ })).toHaveValue("");
+  expect(fixture.createdImprovements).toEqual([]);
   expect(fixture.created).toEqual([]);
 });

@@ -146,3 +146,42 @@ describe("新規課題の製品選択", () => {
     ]);
   });
 });
+
+it("出所本文を初期入力へ渡し、省略を案内して登録先・分類・製品を引き継がない", async () => {
+  const initialDraft = {
+    title: "AI記録",
+    detail: "元の作業製品: Optimus Main",
+    evidence: "<img src=x onerror=alert(1)>",
+    wasTruncated: true,
+    projectId: 2,
+    productKey: "OPTIMUS_MAIN",
+    kind: "FEATURE",
+  };
+  const wrapper = mountForm({ initialDraft, products: productCatalog().products });
+  expect(wrapper.findAll('input[type="text"]')[0].element.value).toBe(initialDraft.title);
+  expect(wrapper.findAll("textarea")[0].element.value).toBe(initialDraft.detail);
+  expect(wrapper.findAll("textarea")[1].element.value).toBe(initialDraft.evidence);
+  expect(wrapper.text()).toContain("長い記録は入力上限に合わせて省略");
+  expect(wrapper.find('img[src="x"]').exists()).toBe(false);
+  await wrapper.get("form").trigger("submit");
+  expect(wrapper.emitted("save")[0][0]).toMatchObject({
+    projectId: 1,
+    kind: "BUG",
+    title: initialDraft.title,
+    detail: initialDraft.detail,
+    evidence: initialDraft.evidence,
+  });
+  expect(wrapper.emitted("save")[0][0]).not.toHaveProperty("productKey");
+  expect(initialDraft.productKey).toBe("OPTIMUS_MAIN");
+});
+
+it("製品の再取得では編集を保持し、新しい入力期間で下書きを入れ替える", async () => {
+  const initialDraft = { title: "AI記録", detail: "出所", evidence: "根拠", wasTruncated: false };
+  const wrapper = mountForm({ initialDraft, products: productCatalog().products });
+  await wrapper.findAll('input[type="text"]')[0].setValue("編集中");
+  await wrapper.setProps({ products: productCatalog().products });
+  expect(wrapper.findAll('input[type="text"]')[0].element.value).toBe("編集中");
+  await wrapper.setProps({ editorKey: 9, initialDraft: null });
+  expect(wrapper.findAll('input[type="text"]')[0].element.value).toBe("");
+  expect(wrapper.findAll("textarea")[0].element.value).toBe("");
+});

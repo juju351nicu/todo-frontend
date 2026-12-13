@@ -6,6 +6,15 @@ export type ImprovementStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED";
 /** 登録時に選択する、不具合・機能要望・運用改善の分類。 */
 export type ImprovementKind = "BUG" | "FEATURE" | "PROCESS";
 
+/** 本文の引継ぎだけを持つ課題下書き。登録先・分類・製品・DB識別子は利用者が決める。 */
+export interface PreparedImprovementDraft {
+  title: string;
+  detail: string;
+  evidence: string;
+  /** いずれかの入力を文字数上限で省略した場合に確認画面で知らせる。 */
+  wasTruncated: boolean;
+}
+
 /** 担当・日程の決定前に記録する課題。本文は非実行の文字列として扱う。 */
 export interface ImprovementRecordInput {
   improvementKey: string;

@@ -24,6 +24,7 @@ import type {
   ImprovementProductKey,
   ImprovementRecordRequest,
   ImprovementRecordSubmission,
+  PreparedImprovementDraft,
 } from "@/features/improvement/types/improvement";
 import {
   isValidImprovementKeyFilter,
@@ -43,6 +44,7 @@ import type { ProjectSummary } from "@/features/project/types/project";
 import { useTaskDraftPreparation } from "@/features/task/composables/useTaskDraftPreparation";
 import { isUnauthorizedApiError } from "@/shared/utils/apiError";
 import { createLatestRequestTracker } from "@/shared/utils/latestRequest";
+import { useImprovementDraftStore } from "@/features/improvement/stores/improvementDraft";
 
 /** Backendの100件上限以下に制限した一回の表示件数。 */
 const PAGE_SIZE = 20;
@@ -50,11 +52,28 @@ const PAGE_SIZE = 20;
  * 参照可能なProjectの改善課題を製品付きで記録・検索し、対応状態の更新とTask下書きを準備する。
  * 認証・Project・条件変更と破棄で古い応答を失効させる。定期polling・Task/課題の自動登録は行わない。
  * @param readLinkRequest 検証済みの現在URL識別子。省略時はProjectの自動選択を行わない。
+ * @param readDraftKey 本人の一時下書きを指す現在URLの値。本文や登録先はURLから取得しない。
+ * @param clearDraftLink 確認完了・取消後に、その下書きの識別子だけをURLから除く。
  */
 export const useImprovementPage = (
-  readLinkRequest: () => ImprovementLinkRequest = () => ({ kind: "none" })
+  readLinkRequest: () => ImprovementLinkRequest = () => ({ kind: "none" }),
+  readDraftKey: () => unknown = () => undefined,
+  clearDraftLink: (key: string) => void = () => undefined
 ) => {
   const user = useUserStore();
+  const draftTransfer = useImprovementDraftStore();
+  const consumedDraftKey = ref<string | undefined>();
+  const sourceDraft = computed(() =>
+    readDraftKey() === consumedDraftKey.value ? null : draftTransfer.peekDraft(readDraftKey())
+  );
+  const draftUnavailable = computed(
+    () =>
+      readDraftKey() !== undefined &&
+      readDraftKey() !== consumedDraftKey.value &&
+      sourceDraft.value === null
+  );
+  const creationInitialDraft = ref<PreparedImprovementDraft | null>(null);
+  const creationSourceDraftKey = ref<string | null>(null);
   const { expireSession } = useSessionExpiry();
   const canRead = computed(
     () =>
@@ -135,6 +154,16 @@ export const useImprovementPage = (
     creationErrorMessages.value = [];
     acceptedCreation.value = null;
     creationCommand = null;
+    creationInitialDraft.value = null;
+    creationSourceDraftKey.value = null;
+  };
+  /** 取消・受理した入力の元だけを破棄する。Project切替や通信失敗では再確認用の出所を残す。 */
+  const discardCreationSource = (): void => {
+    const key = creationSourceDraftKey.value;
+    if (key !== null) {
+      draftTransfer.discardDraft(key);
+      consumedDraftKey.value = key;
+    }
   };
   const taskDraft = useTaskDraftPreparation(() => {
     const selected = selectedImprovement.value;
@@ -286,6 +315,7 @@ export const useImprovementPage = (
   };
   /** 利用者/参照権限変更と画面終了でProject取得も失効させる。 */
   const clearAll = (): void => {
+    consumedDraftKey.value = undefined;
     clearCreation();
     projectRequests.begin();
     projects.value = [];
@@ -426,7 +456,7 @@ export const useImprovementPage = (
       selectedImprovement.value = current;
     }
   };
-  /** 現在操作できる登録先だけに、空の入力期間を開始する。 */
+  /** 現在操作できる登録先で、本人の下書きまたは空の入力を確認する期間を開始する。 */
   const openCreation = (): void => {
     if (
       disposed ||
@@ -439,10 +469,19 @@ export const useImprovementPage = (
     clearCreation();
     clearEditors();
     selectedImprovement.value = null;
+    creationInitialDraft.value = sourceDraft.value;
+    const sourceKey = readDraftKey();
+    creationSourceDraftKey.value =
+      creationInitialDraft.value && typeof sourceKey === "string" ? sourceKey : null;
     isCreationOpen.value = true;
   };
   const cancelCreation = (): void => {
-    if (!isCreating.value) clearCreation();
+    if (!isCreating.value) {
+      const sourceKey = creationSourceDraftKey.value;
+      discardCreationSource();
+      clearCreation();
+      if (sourceKey !== null) clearDraftLink(sourceKey);
+    }
   };
   /** 受理済みの課題は再POSTせず、完全一致GETで現在状態を確認する。 */
   const reloadCreatedImprovement = async (): Promise<void> => {
@@ -486,9 +525,11 @@ export const useImprovementPage = (
         ];
         return;
       }
+      const sourceKey = creationSourceDraftKey.value;
       clearCreation();
       openDetail(current);
       noticeMessage.value = "改善課題を記録しました。";
+      if (sourceKey !== null) clearDraftLink(sourceKey);
     } finally {
       if (isCurrent()) isCreating.value = false;
     }
@@ -546,6 +587,7 @@ export const useImprovementPage = (
     try {
       const accepted = await recordImprovement(submission.projectId, creationCommand.request);
       if (!isCurrent()) return;
+      discardCreationSource();
       acceptedCreation.value = {
         projectId: submission.projectId,
         improvementKey,
@@ -770,6 +812,15 @@ export const useImprovementPage = (
     () => void openLinkRequest(readLinkRequest()),
     { flush: "sync" }
   );
+  // URLの出所変更では入力期間を閉じ、前の本文を別記録の下書きとして扱わない。
+  watch(
+    readDraftKey,
+    () => {
+      clearCreation();
+      consumedDraftKey.value = undefined;
+    },
+    { flush: "sync" }
+  );
   onMounted(async () => {
     const isCurrent = linkRequests.begin();
     await loadProjects();
@@ -786,7 +837,12 @@ export const useImprovementPage = (
     creation: {
       canOpen: canCreate,
       project: creationProject,
-      initialProductKey: creationInitialProductKey,
+      initialProductKey: computed(() =>
+        creationInitialDraft.value ? UNASSIGNED_PRODUCT : creationInitialProductKey.value
+      ),
+      initialDraft: creationInitialDraft,
+      sourceDraft,
+      draftUnavailable,
       isOpen: isCreationOpen,
       isBusy: isCreating,
       key: creationKey,

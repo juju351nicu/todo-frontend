@@ -2,7 +2,10 @@
 import { computed } from "vue";
 import type { ProjectProduct } from "@/features/product/types/product";
 import { canAssignProduct, UNASSIGNED_PRODUCT } from "@/features/product/utils/product";
-import type { ImprovementRecordSubmission } from "@/features/improvement/types/improvement";
+import type {
+  ImprovementRecordSubmission,
+  PreparedImprovementDraft,
+} from "@/features/improvement/types/improvement";
 import {
   getImprovementKindLabel,
   IMPROVEMENT_KEY_MAX_LENGTH,
@@ -24,6 +27,8 @@ const props = defineProps<{
   /** 登録先の現在の製品。未取得なら製品指定なしだけを選べる。 */
   products?: readonly ProjectProduct[];
   initialProductKey?: string;
+  /** 現在の入力期間にだけ使う本人の下書き。登録先・種類・製品は引き継がない。 */
+  initialDraft?: PreparedImprovementDraft | null;
 }>();
 const emit = defineEmits<{
   save: [submission: ImprovementRecordSubmission];
@@ -61,9 +66,9 @@ const { form, canSubmit, submitForm, closeDialog } = useDialogForm<ImprovementRe
     editorKey: props.editorKey,
     improvementKey: `ISSUE-${crypto.randomUUID().toUpperCase()}`,
     kind: "BUG",
-    title: "",
-    detail: "",
-    evidence: "",
+    title: props.initialDraft?.title ?? "",
+    detail: props.initialDraft?.detail ?? "",
+    evidence: props.initialDraft?.evidence ?? "",
     productKey: initialProductKey.value,
   }),
   isBusy: () => props.isBusy,
@@ -85,6 +90,9 @@ const isProductUnavailable = computed(
 
 <template>
   <form class="space-y-4" aria-label="改善課題の新規登録" @submit.prevent="submitForm">
+    <StatusAlert v-if="initialDraft?.wasTruncated" type="warning">
+      長い記録は入力上限に合わせて省略しています。必要な内容を確認してください。
+    </StatusAlert>
     <StatusAlert v-if="errorMessages.length" type="error">
       <p v-for="message in errorMessages" :key="message">{{ message }}</p>
     </StatusAlert>

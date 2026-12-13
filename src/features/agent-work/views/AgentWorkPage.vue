@@ -5,6 +5,7 @@ import AgentWorkVerificationDetails from "@/features/agent-work/components/Agent
 import EvidenceText from "@/shared/components/EvidenceText.vue";
 import AgentWorkReportPanel from "@/features/agent-work/components/AgentWorkReportPanel.vue";
 import { useAgentWorkTaskDraft } from "@/features/agent-work/composables/useAgentWorkTaskDraft";
+import { useAgentWorkImprovementDraft } from "@/features/agent-work/composables/useAgentWorkImprovementDraft";
 import TaskDraftPreparationDialog from "@/features/task/components/TaskDraftPreparationDialog.vue";
 import { useAgentWorkPage } from "@/features/agent-work/composables/useAgentWorkPage";
 import {
@@ -52,7 +53,8 @@ const filterProduct = async (product: AgentWorkProductSelection | null): Promise
   sessionListHeading.value?.focus({ preventScroll: true });
   sessionListHeading.value?.scrollIntoView({ block: "start" });
 };
-const improvement = useAgentWorkTaskDraft(selectedSession);
+const taskDraft = useAgentWorkTaskDraft(selectedSession);
+const issueDraft = useAgentWorkImprovementDraft(selectedSession);
 const statuses = [
   { value: "RUNNING", label: "実行中・応答待ち" },
   { value: "FINISHED", label: "終了" },
@@ -181,6 +183,9 @@ const statuses = [
       :ui="{ content: 'max-w-240' }"
     >
       <template #body>
+        <StatusAlert v-if="issueDraft.errorMessages.value.length" type="error" class="mb-4">
+          <p v-for="message in issueDraft.errorMessages.value" :key="message">{{ message }}</p>
+        </StatusAlert>
         <StatusAlert v-if="recordErrorMessages.length" type="error" class="mb-4"
           ><div v-for="message in recordErrorMessages" :key="message">
             {{ message }}
@@ -212,12 +217,22 @@ const statuses = [
             <h3 v-if="record.artifacts" class="mt-4 font-semibold">根拠・資料</h3>
             <EvidenceText v-if="record.artifacts" :text="record.artifacts" />
             <UButton
-              v-if="improvement.canPrepare.value"
+              v-if="taskDraft.canPrepare.value"
               class="mt-4"
               color="neutral"
               variant="outline"
-              @click="improvement.open(record)"
+              @click="taskDraft.open(record)"
               >改善Taskの下書きを作る</UButton
+            >
+            <UButton
+              v-if="issueDraft.canPrepare.value"
+              class="mt-4 ml-2"
+              color="neutral"
+              variant="outline"
+              :loading="issueDraft.isNavigating.value"
+              :disabled="issueDraft.isNavigating.value"
+              @click="issueDraft.open(record)"
+              >改善課題の下書きを作る</UButton
             >
             <p v-if="record.gitHead" class="mt-4 text-sm text-muted wrap-anywhere">
               Git HEAD: {{ record.gitHead }}
@@ -247,6 +262,6 @@ const statuses = [
         </div></template
       >
     </UModal>
-    <TaskDraftPreparationDialog :draft="improvement" />
+    <TaskDraftPreparationDialog :draft="taskDraft" />
   </main>
 </template>
