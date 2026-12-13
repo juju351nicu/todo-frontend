@@ -1,4 +1,4 @@
-/** 成果資料の原文と、明示されたHTTP(S)参照先だけを持つ描画用の区間。 */
+/** 根拠・成果資料の原文と、明示されたHTTP(S)参照先だけを持つ描画用の区間。 */
 type EvidenceTextPart = { text: string; href?: string };
 
 const closingBrackets: Record<string, string> = {
@@ -53,9 +53,9 @@ const readHttpReference = (candidate: string): string | undefined => {
 };
 
 /**
- * 成果資料を原文のまま分割し、明示されたHTTP(S) URLだけへ参照先を付ける。
+ * 保存された本文を原文のまま分割し、明示されたHTTP(S) URLだけへ参照先を付ける。
  * HTMLやMarkdownを解釈せず、Git HEADや作業pathから参照先を推測しない。
- * @param text 保存された成果資料の全文。
+ * @param text 保存された本文の全文。
  * @returns textを順に連結すると元の全文に戻る描画用の区間。
  */
 export const splitEvidenceLinks = (text: string): EvidenceTextPart[] => {

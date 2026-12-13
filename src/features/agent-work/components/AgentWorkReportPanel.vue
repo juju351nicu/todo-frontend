@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
-import AgentWorkEvidenceText from "@/features/agent-work/components/AgentWorkEvidenceText.vue";
+import EvidenceText from "@/shared/components/EvidenceText.vue";
 import type {
   AgentWorkProductSelection,
   AgentWorkSession,
@@ -188,7 +188,7 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
             <p class="whitespace-pre-wrap wrap-anywhere">{{ change.record.verification }}</p>
             <AgentWorkVerificationDetails :context="change.record.verificationContext" />
             <h5 class="mt-3 font-semibold">根拠</h5>
-            <AgentWorkEvidenceText :text="change.record.artifacts" />
+            <EvidenceText :text="change.record.artifacts" />
             <p class="mt-3 text-sm text-muted wrap-anywhere">
               Git HEAD: {{ change.record.gitHead }}
             </p>

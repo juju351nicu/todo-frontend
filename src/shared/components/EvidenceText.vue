@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { splitEvidenceLinks } from "@/features/agent-work/utils/evidenceLinks";
+import { splitEvidenceLinks } from "@/shared/utils/evidenceLinks";
 
 const props = defineProps<{ text: string }>();
 const parts = computed(() => splitEvidenceLinks(props.text));
 </script>
 
 <template>
-  <p class="agent-work-evidence whitespace-pre-wrap wrap-anywhere">
+  <p class="evidence-text whitespace-pre-wrap wrap-anywhere">
     <template v-for="(part, index) in parts" :key="index"
       ><ULink
         v-if="part.href"

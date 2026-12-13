@@ -592,7 +592,7 @@ test("保存した改善課題の詳細・出所・対応結果を表示し参�
   await expect(detail.getByText("画面と下書きの連携を追加", { exact: true })).toBeVisible();
   await expect(detail.getByText(ISSUE.evidence, { exact: true })).toBeVisible();
   await expect(detail.locator("img")).toHaveCount(0);
-  await expect(detail.locator("a")).toHaveCount(1);
+  await expect(detail.locator("a")).toHaveCount(2);
   await expect(
     detail.getByRole("link", { name: "この課題へのリンク", exact: true })
   ).toHaveAttribute("href", "/improvements?projectId=1&improvementKey=WMQ-20261212-009");
@@ -603,6 +603,87 @@ test("保存した改善課題の詳細・出所・対応結果を表示し参�
   expect(fixture.unexpected).toEqual([]);
   expect(fixture.errors).toEqual([]);
 });
+
+for (const width of [1280, 390]) {
+  test(`改善課題の本文URLを原文のまま開きTask下書きへ渡す ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    const fixture = await mockApplication(page);
+    const commitUrl = `https://github.com/example/repo/commit/${"a".repeat(40)}`;
+    const detailText = `現象:\nhttps://proof.example.invalid/${"long-path-".repeat(20)}。`;
+    const evidenceText = `${ISSUE.evidence}\nhttps://user:password@example.invalid/private`;
+    const resolutionText = `修正と検証:\n${commitUrl}。`;
+    fixture.setCurrentIssue({
+      detail: detailText,
+      evidence: evidenceText,
+      resolution: resolutionText,
+    });
+    const referenceRequests: string[] = [];
+    await page.context().route("https://github.com/example/repo/commit/**", async (route) => {
+      referenceRequests.push(route.request().url());
+      await route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: "<title>検証資料</title>",
+      });
+    });
+    await page.context().route("https://proof.example.invalid/**", async (route) => {
+      referenceRequests.push(route.request().url());
+      await route.abort();
+    });
+    await page.goto("/improvements");
+    await openProject(page);
+    await page
+      .getByRole("button", { name: "改善課題 WMQ-20261212-009 の詳細", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "改善課題の詳細", exact: true });
+    const commit = dialog.getByRole("link", { name: commitUrl, exact: true });
+    await expect(commit).toHaveAttribute("href", commitUrl);
+    await expect(commit).toHaveAttribute("target", "_blank");
+    await expect(commit).toHaveAttribute("rel", "noopener noreferrer");
+    expect(await dialog.locator("dd").allTextContents()).toEqual([
+      detailText,
+      evidenceText,
+      resolutionText,
+    ]);
+    await expect(dialog.locator("img")).toHaveCount(0);
+    await expect(dialog.locator('a[href*="user:password"]')).toHaveCount(0);
+    await expect(
+      dialog.getByRole("link", { name: "https://example.invalid/never-fetch", exact: true })
+    ).toBeVisible();
+    expect(referenceRequests).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    await commit.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(commit).toBeFocused();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`improvement-links-${width}.png`),
+      animations: "disabled",
+    });
+    if (width === 1280) {
+      const opened = page.context().waitForEvent("page");
+      await commit.press("Enter");
+      const referencePage = await opened;
+      await expect(referencePage).toHaveURL(commitUrl);
+      await referencePage.close();
+      expect(referenceRequests).toEqual([commitUrl]);
+      await expect(page).toHaveURL(/\/improvements$/);
+    }
+    await dialog.getByRole("button", { name: "改善Taskの下書きを作る", exact: true }).click();
+    const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
+    const description = draft.getByRole("textbox", { name: /^改善Taskの詳細\*?$/ });
+    await expect.poll(() => description.inputValue()).toContain(evidenceText);
+    await expect.poll(() => description.inputValue()).toContain(resolutionText);
+    await draft.getByRole("button", { name: "キャンセル", exact: true }).click();
+    expect(fixture.created).toEqual([]);
+    expect(fixture.errors).toEqual([]);
+  });
+}
 
 test("状態・完全一致キー・cursorで検索し前のページへ戻る", async ({ page }) => {
   const fixture = await mockApplication(page);

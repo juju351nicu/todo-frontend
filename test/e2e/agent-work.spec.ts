@@ -456,7 +456,7 @@ for (const width of [1280, 390]) {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(commit).toBeFocused();
-    expect(await records.locator(".agent-work-evidence").textContent()).toBe(artifacts);
+    expect(await records.locator(".evidence-text").textContent()).toBe(artifacts);
     await expect(records.locator("img")).toHaveCount(0);
     await expect(records.locator('a[href^="javascript:"]')).toHaveCount(0);
     expect(

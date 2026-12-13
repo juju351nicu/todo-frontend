@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitEvidenceLinks } from "@/features/agent-work/utils/evidenceLinks";
+import { splitEvidenceLinks } from "@/shared/utils/evidenceLinks";
 
 describe("成果資料に明記されたURL", () => {
   it.each([

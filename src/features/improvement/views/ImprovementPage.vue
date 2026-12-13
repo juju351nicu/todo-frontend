@@ -19,6 +19,7 @@ import {
 import TaskDraftPreparationDialog from "@/features/task/components/TaskDraftPreparationDialog.vue";
 import { formatJstDateTime } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
+import EvidenceText from "@/shared/components/EvidenceText.vue";
 
 const route = useRoute();
 const {
@@ -293,16 +294,16 @@ const statuses = [
           <dl class="space-y-4">
             <div>
               <dt class="font-semibold">現象・期待する動作</dt>
-              <dd class="mt-1 whitespace-pre-wrap">{{ selectedImprovement.detail }}</dd>
+              <dd class="mt-1"><EvidenceText :text="selectedImprovement.detail" /></dd>
             </div>
             <div>
               <dt class="font-semibold">再現条件・根拠</dt>
-              <dd class="mt-1 whitespace-pre-wrap">{{ selectedImprovement.evidence }}</dd>
+              <dd class="mt-1"><EvidenceText :text="selectedImprovement.evidence" /></dd>
             </div>
             <div>
               <dt class="font-semibold">対応結果</dt>
-              <dd class="mt-1 whitespace-pre-wrap">
-                {{ selectedImprovement.resolution || "未記入" }}
+              <dd class="mt-1">
+                <EvidenceText :text="selectedImprovement.resolution || '未記入'" />
               </dd>
             </div>
           </dl>
