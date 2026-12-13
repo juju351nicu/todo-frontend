@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ROUTE_NAMES } from "@/app/router/routeNames";
+import { getAgentWorkChangeTypeLabel } from "@/features/agent-work/utils/agentWork";
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
 import EvidenceText from "@/shared/components/EvidenceText.vue";
 import type {
@@ -21,7 +22,6 @@ const emit = defineEmits<{
 }>();
 
 const { canRead, dateFrom, dateTo, report, isLoading, errorMessages, load } = useAgentWorkReport();
-const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFACTOR: "リファクタリング" };
 </script>
 
 <template>
@@ -166,7 +166,9 @@ const changeLabels = { FEATURE: "機能追加", BUG_FIX: "不具合修正", REFA
           >
             <div class="mb-2 flex flex-wrap items-center gap-2">
               <UBadge color="neutral">{{
-                change.record.changeType ? changeLabels[change.record.changeType] : "変更"
+                change.record.changeType
+                  ? getAgentWorkChangeTypeLabel(change.record.changeType)
+                  : "変更"
               }}</UBadge
               ><span class="text-sm text-muted">記録 #{{ change.record.recordId }}</span>
             </div>

@@ -1,4 +1,12 @@
-import type { AgentWorkRecord, AgentWorkSession } from "@/features/agent-work/types/agentWork";
+import type {
+  AgentWorkChangeType,
+  AgentWorkRecord,
+  AgentWorkSession,
+} from "@/features/agent-work/types/agentWork";
+
+/** 保存時に明示された変更種別を、報告と引継ぎで同じ表示名へ変換する。 */
+export const getAgentWorkChangeTypeLabel = (changeType: AgentWorkChangeType): string =>
+  ({ FEATURE: "機能追加", BUG_FIX: "不具合修正", REFACTOR: "リファクタリング" })[changeType];
 
 /** Backendで確定した状態・応答待ちを表示名へ変換する。 */
 export const getAgentWorkStatusLabel = (session: AgentWorkSession): string => {

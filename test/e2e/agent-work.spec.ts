@@ -185,6 +185,7 @@ const mockApplication = async (
     report?: boolean;
     truncated?: boolean;
     recordVerificationContext?: boolean;
+    draftContext?: boolean;
     artifactText?: string;
     score?: "saved" | "zero" | "full" | "invalid";
     importDiagnostics?: boolean;
@@ -278,7 +279,29 @@ const mockApplication = async (
       }
       const sessions =
         options.empty || url.searchParams.get("statusCode") === "FINISHED" ? [] : SESSIONS;
-      body = { sessions, totalElements: sessions.length, serverTime: NOW };
+      body = {
+        sessions: sessions.map((session) =>
+          options.draftContext && session.sessionId === FIRST
+            ? {
+                ...session,
+                workProfile: {
+                  productKey: "OPTIMUS_MAIN",
+                  productName: "Optimus Main",
+                  workGuidance: "既存formを保つ",
+                  activityCode: "VERIFICATION",
+                  activityMillis: {
+                    IMPLEMENTATION: 1,
+                    INVESTIGATION: 0,
+                    VERIFICATION: 1,
+                    DOCUMENTATION: 0,
+                  },
+                },
+              }
+            : session
+        ),
+        totalElements: sessions.length,
+        serverTime: NOW,
+      };
     } else if (url.pathname === "/api/v1/agent-work-report") {
       const dateFrom = url.searchParams.get("dateFrom") ?? "2026-12-11";
       const dateTo = url.searchParams.get("dateTo") ?? "2026-12-12";
@@ -405,10 +428,13 @@ const mockApplication = async (
             recordId: 1,
             sessionId: FIRST,
             kind: "VERIFICATION",
+            ...(options.draftContext
+              ? { changeType: "REFACTOR", changeSummary: "フォーム公開APIを整理する" }
+              : {}),
             summary: "検証結果を保存しました",
             verification: "<img src=x onerror=alert(1)>",
             artifacts: options.artifactText ?? "https://example.invalid/do-not-fetch",
-            gitHead: null,
+            gitHead: options.draftContext ? "a".repeat(40) : null,
             recordedAt: NOW,
           },
         ],
@@ -1140,4 +1166,42 @@ test("製品の検索中に解除しても古い完了でその製品へ戻ら�
   await expect(page.getByRole("heading", { name: "WM区間1", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+test("元の作業製品と変更根拠を別ProjectのTask下書きへ保持し、自動登録しない", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await mockApplication(page, {
+    creatable: true,
+    draftContext: true,
+    recordVerificationContext: true,
+  });
+  await page.goto("/agent-work");
+  await page
+    .getByRole("button", { name: "Optimus移行の作業記録・検証を見る", exact: true })
+    .click();
+  await page.getByRole("button", { name: "改善Taskの下書きを作る", exact: true }).click();
+  const draft = page.getByRole("dialog", { name: "改善Taskの下書き", exact: true });
+  const detail = draft.getByRole("textbox", { name: /^改善Taskの詳細\*?$/ });
+  await expect(draft.getByRole("textbox", { name: /^改善Taskのタイトル\*?$/ })).toHaveValue(
+    "[改善] フォーム公開APIを整理する"
+  );
+  await expect(detail).toHaveValue(/元の作業製品: Optimus Main（OPTIMUS_MAIN）/);
+  await expect(detail).toHaveValue(new RegExp(`記録時Git HEAD: ${"a".repeat(40)}`));
+  await expect(detail).toHaveValue(
+    /【記録された変更】\nリファクタリング\nフォーム公開APIを整理する/
+  );
+  await expect(detail).toHaveValue(/実DBは未検証/);
+  await draft.getByRole("combobox", { name: "登録先Project" }).click();
+  await page.getByRole("option", { name: "Work Management (WM)", exact: true }).click();
+  await draft.getByRole("button", { name: "Taskの入力へ", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Taskを追加", exact: true });
+  await expect(editor).toBeVisible();
+  await expect(page).toHaveURL(/\/projects\/3\/board$/);
+  await expect(editor.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
+    /元の作業製品: Optimus Main（OPTIMUS_MAIN）/
+  );
+  await expect(editor.getByRole("textbox", { name: "詳細", exact: true })).toHaveValue(
+    /AI作業の記録: #1/
+  );
+  expect(fixture.created).toEqual([]);
 });

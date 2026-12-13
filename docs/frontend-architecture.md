@@ -818,7 +818,7 @@ AI作業のbrowser契約は`npm run test:e2e:agent-work`で実行する。合成
 
 ### AI作業から改善Taskを登録する
 
-各記録の「改善Taskの下書きを作る」は、TASK_READ/TASK_CREATE/PROJECT_READを持つ本人に表示する。`useAgentWorkTaskDraft`が参照可能なACTIVE Projectを取得し、登録先とタイトル/詳細を利用者が確認する。要約・検証・資料はtextとして扱い、元Task/Projectと記録IDを先頭へ残す。Taskの45/1000文字上限を超える記録は省略を案内し、登録前に編集できる。
+各記録の「改善Taskの下書きを作る」は、TASK_READ/TASK_CREATE/PROJECT_READを持つ本人に表示する。`useAgentWorkTaskDraft`が参照可能なACTIVE Projectを取得し、登録先とタイトル/詳細を利用者が確認する。要約・検証・資料はtextとして扱い、元Task/Project・記録ID・保存された元作業製品・記録時Git HEADを先頭へ残す。変更内容が明示された記録はその先頭行をタイトルに使い、変更種別と本文も引き継ぐ。元の作業製品は改善対象や登録先と区別し、製品/記録時HEADの欠落をpathや開始時HEADから推測しない。Taskの45/1000文字上限を超える記録は省略を案内し、登録前に編集できる。
 
 `features/task/stores/taskDraft.ts`は登録前の入力を一度だけメモリーで渡し、URLには識別子だけを使う。本文をWeb Storageへ保存せず、利用者変更・権限喪失で破棄する。Boardは取得済みProject/参加権限を確認して既存のTask登録Dialogへ入力を渡す。担当・日付は未入力から利用者が決め、保存操作までTaskを作らない。既存Task APIで登録した後は通常のBoard/Taskの状態として追跡する。BackendのAI記録やTask契約、MCP tool、DB構造は変更しない。
 
