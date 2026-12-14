@@ -19,7 +19,7 @@ const modes = [
 
 <template>
   <UCollapsible
-    v-if="['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2'].includes(schemaId)"
+    v-if="['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2', 'OPTIMUS_NUXT_UI_V3'].includes(schemaId)"
     class="min-w-64 max-w-lg whitespace-normal"
   >
     <UButton type="button" color="neutral" variant="ghost" trailing-icon="i-mdi-chevron-down">

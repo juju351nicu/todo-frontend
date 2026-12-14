@@ -14,6 +14,11 @@ const mountScore = (score, schemaId = "OPTIMUS_NUXT_UI_V2") =>
     props: { measurementId: 302, schemaId, score },
   });
 describe("保存済み採点の展開表示", () => {
+  it("V3の保存済み採点を同じ内訳として表示する", () => {
+    wrapper = mountScore(savedProgressScoreFixture(), "OPTIMUS_NUXT_UI_V3");
+    expect(wrapper.find("details").exists()).toBe(true);
+    expect(wrapper.text()).toContain("獲得 70 / 100点");
+  });
   it.each([undefined, null])("旧記録や欠落を0点と表示しない", (score) => {
     wrapper = mountScore(score);
     expect(wrapper.text()).toContain("0点ではありません");

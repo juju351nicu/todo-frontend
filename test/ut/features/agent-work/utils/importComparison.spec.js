@@ -18,6 +18,13 @@ const measurement = (measurementId, overrides = {}) => ({
 });
 
 describe("取得済み計測の採点外import比較", () => {
+  it("同じV3の保存診断を比較でき、V2との比較は混ぜない", () => {
+    const before = measurement(1, { schemaId: "OPTIMUS_NUXT_UI_V3" });
+    const after = measurement(2, { schemaId: "OPTIMUS_NUXT_UI_V3" });
+    expect(compareImportMeasurements(before, after).reason).toBeNull();
+    expect(buildImportComparisonGroups([before, after], [])).toHaveLength(1);
+    expect(compareImportMeasurements(measurement(0), after).reason).not.toBeNull();
+  });
   it("同率のまま分類ごとの追加/削除とHEADを照合し、0件を保持して入力を変更しない", () => {
     const before = measurement(313);
     before.importDiagnostics[0].valueModules.push("vuetify/directives/ripple");

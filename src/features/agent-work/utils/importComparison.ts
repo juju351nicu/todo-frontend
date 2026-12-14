@@ -2,7 +2,7 @@ import type { AgentWorkProgressReference } from "@/features/agent-work/types/age
 import type { ProgressImportDiagnostics } from "@/shared/types/importDiagnostics";
 import { normalizeImportDiagnostics } from "@/shared/utils/importDiagnostics";
 
-const schemas = new Set(["OPTIMUS_NUXT_UI_V1", "OPTIMUS_NUXT_UI_V2"]);
+const schemas = new Set(["OPTIMUS_NUXT_UI_V1", "OPTIMUS_NUXT_UI_V2", "OPTIMUS_NUXT_UI_V3"]);
 const modes = [
   { field: "valueModules", label: "値形式の宣言先" },
   { field: "typeModules", label: "明示type指定の宣言先" },

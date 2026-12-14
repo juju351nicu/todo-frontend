@@ -15,7 +15,9 @@ withDefaults(
 
 <template>
   <details
-    v-if="score && ['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2'].includes(schemaId)"
+    v-if="
+      score && ['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2', 'OPTIMUS_NUXT_UI_V3'].includes(schemaId)
+    "
     class="min-w-64 max-w-md whitespace-normal"
   >
     <summary class="cursor-pointer font-medium">計測#{{ measurementId }}の採点内訳</summary>

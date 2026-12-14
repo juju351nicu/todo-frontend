@@ -219,6 +219,7 @@ describe("本人の設定別実績Dialog", () => {
   });
   it.each([
     ["OPTIMUS_NUXT_UI_V2", true],
+    ["OPTIMUS_NUXT_UI_V3", true],
     ["FUTURE_SCHEMA", false],
   ])(
     "保存済み%sの収集根拠だけを表示し未登録方式へV2の説明を補わない",

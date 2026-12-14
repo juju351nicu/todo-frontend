@@ -190,6 +190,7 @@ const mockApplication = async (
     score?: "saved" | "zero" | "full" | "invalid";
     importDiagnostics?: boolean;
     importComparison?: boolean;
+    schemaId?: string;
     latestMeasurements?: "saved" | "empty" | "invalid";
   } = {}
 ) => {
@@ -392,6 +393,17 @@ const mockApplication = async (
                 ? [latest, latest]
                 : [latest],
         };
+      }
+      if (options.schemaId && options.report) {
+        const reportBody = body as Record<string, unknown>;
+        for (const key of ["progressMeasurements", "latestTaskMeasurements"]) {
+          if (Array.isArray(reportBody[key])) {
+            reportBody[key] = (reportBody[key] as Record<string, unknown>[]).map((measurement) => ({
+              ...measurement,
+              schemaId: options.schemaId,
+            }));
+          }
+        }
       }
       if (options.truncated && options.report) {
         const payload = body as ReturnType<typeof workReport>;
@@ -1425,3 +1437,45 @@ test("二計測の診断欠落を削除0件として表示しない", async ({ p
     comparison.getByRole("region", { name: "Optimus Mainの宣言差分", exact: true })
   ).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`V3の保存済み採点・import診断・同方式比較を表示する ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const mutations: string[] = [];
+    page.on("request", (request) => {
+      if (
+        new URL(request.url()).pathname.startsWith("/api/") &&
+        !["GET", "OPTIONS"].includes(request.method())
+      )
+        mutations.push(request.method());
+    });
+    const fixture = await mockApplication(page, {
+      report: true,
+      score: "saved",
+      importDiagnostics: true,
+      latestMeasurements: "saved",
+      importComparison: true,
+      schemaId: "OPTIMUS_NUXT_UI_V3",
+    });
+    await page.goto("/agent-work");
+    const report = page.getByRole("region", { name: "製品別の変更・作業配分" });
+    const summary = report.getByText("計測#263の採点内訳", { exact: true });
+    await summary.focus();
+    await summary.press("Enter");
+    await expect(summary.locator("..").getByRole("progressbar")).toHaveCount(7);
+    await report.getByRole("button", { name: "計測#263のimport宣言診断", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "計測#263のimport宣言一覧", exact: true })
+    ).toContainText("vuetify/lib/composables/form.js");
+    const comparison = page.getByRole("region", { name: "採点外のimport宣言比較", exact: true });
+    await expect(comparison.getByText("表示中の計測 #263 → #264", { exact: true })).toBeVisible();
+    const main = comparison.getByRole("region", { name: "Optimus Mainの宣言差分", exact: true });
+    await main.getByRole("button", { name: "値形式の宣言先 2件 → 1件", exact: true }).click();
+    await expect(
+      main.getByRole("list", { name: "値形式の宣言先の削除", exact: true })
+    ).toContainText("vuetify/directives/ripple");
+    expect(mutations).toEqual([]);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.createdImprovements).toEqual([]);
+  });
+}

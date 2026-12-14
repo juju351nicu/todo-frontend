@@ -2,6 +2,10 @@
 
 更新日: 2026-12-14
 
+## 計測V3の表示回帰（2026-12-14）
+
+`chromium-agent-work`のV3専用検査は390/1280pxで保存済み採点・import診断・同じ方式の二計測比較を開き、追加の更新通信がないことを確認する。既存V2の採点keyboard/比較も含む6件が単一runで成功した。APIは合成応答で、実DBのV47前方移行・旧V1/V2再送・V3保存はBackendの新規STDIO検証と区別する。[計測方式の正本](../../todo-backend/docs/progress-measurement-design.md)、[検証結果](../../作業スクリプト/work-management-agent-sessions/results/20261214-progress-import-baseline/verification.json)を参照する。
+
 ## 改善課題の狭幅検索回帰（2026-12-14）
 
 `chromium-improvements`の「長いProject名」検査は、APIで許容する長さのProject名を選び、320/390pxで全検索入力と操作buttonがCardの内側に収まること、検索を実行できることを確認する。合成Session/APIを使い、DBやTaskは書き換えない。修正前は320pxの操作右端1,115.25pxが親右端304pxを超えて失敗した。検索gridの狭幅を1列とし、既存sm2列/lg3列は維持する。

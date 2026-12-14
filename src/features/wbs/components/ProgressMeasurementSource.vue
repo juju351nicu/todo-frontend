@@ -42,7 +42,13 @@ withDefaults(defineProps<Props>(), { scoreBreakdown: null, importDiagnostics: nu
         V2は固定baselineから未移行の呼び出し残数を引いて採点します。移行済みの呼び出しを整理・追加しても得点は変わりません。
       </p>
       <p
-        v-if="['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2'].includes(schemaId)"
+        v-else-if="schemaId === 'OPTIMUS_NUXT_UI_V3'"
+        class="my-2 whitespace-normal text-sm text-muted"
+      >
+        V3はV2と同じ配点で、直接importを含むファイル数の基準超過を受け付けます。import区分の加点は0以上に制限します。移行済みの呼び出しを整理・追加しても得点は変わりません。
+      </p>
+      <p
+        v-if="['OPTIMUS_NUXT_UI_V1', 'OPTIMUS_NUXT_UI_V2', 'OPTIMUS_NUXT_UI_V3'].includes(schemaId)"
         class="my-2 whitespace-normal text-sm text-muted"
       >
         字句収集値は文字列の計数で、コメントや属性の引用符で宣言数と差が出ます。診断は進捗計算には使いません。
@@ -56,7 +62,7 @@ withDefaults(defineProps<Props>(), { scoreBreakdown: null, importDiagnostics: nu
             {{ repository.migratedBaseButtonCallSites }} / v-タグ
             {{ repository.vuetifyTemplateTags }}
           </p>
-          <p v-if="schemaId === 'OPTIMUS_NUXT_UI_V2'">
+          <p v-if="['OPTIMUS_NUXT_UI_V2', 'OPTIMUS_NUXT_UI_V3'].includes(schemaId)">
             未移行の呼び出し残数：{{
               repository.baseButtonCallSites - repository.migratedBaseButtonCallSites
             }}
