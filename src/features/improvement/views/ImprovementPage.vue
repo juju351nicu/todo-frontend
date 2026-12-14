@@ -15,6 +15,7 @@ import {
   getImprovementKindLabel,
   getImprovementStatusLabel,
   IMPROVEMENT_KEY_MAX_LENGTH,
+  IMPROVEMENT_KEYWORD_MAX_LENGTH,
 } from "@/features/improvement/utils/improvement";
 import TaskDraftPreparationDialog from "@/features/task/components/TaskDraftPreparationDialog.vue";
 import { formatJstDateTime } from "@/features/time-tracking/utils/timeTracking";
@@ -45,6 +46,7 @@ const {
   isEditorBusy,
   getProductLabel,
   keyFilter,
+  keywordFilter,
   page,
   selectedImprovement,
   errorMessages,
@@ -124,7 +126,7 @@ const statuses = [
         noticeMessage
       }}</StatusAlert>
       <UCard class="mb-4">
-        <form class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 items-end" @submit.prevent="search">
+        <form class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-end" @submit.prevent="search">
           <UFormField label="参照するProject"
             ><USelect
               v-model="projectId"
@@ -157,10 +159,22 @@ const statuses = [
               placeholder="例: WMQ-20261212-009"
               class="w-full"
           /></UFormField>
+          <UFormField
+            label="キーワード"
+            description="件名・現象・根拠・対応結果・課題キーを部分一致で検索"
+            ><UInput
+              v-model="keywordFilter"
+              :maxlength="IMPROVEMENT_KEYWORD_MAX_LENGTH"
+              placeholder="例: 非同期検証"
+              class="w-full"
+          /></UFormField>
           <UButton type="submit" :loading="isLoading" :disabled="!projectId || isProjectsLoading"
             >検索</UButton
           >
         </form>
+        <p v-if="page?.keywordFilter" class="mt-3 text-sm text-muted">
+          適用中の検索語: {{ page.keywordFilter }}
+        </p>
       </UCard>
       <div v-if="projectId && productCatalog?.canManage" class="mb-4">
         <ProjectProductManager

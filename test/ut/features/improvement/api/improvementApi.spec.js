@@ -3,6 +3,7 @@ import {
   getImprovements,
   recordImprovement,
   ImprovementApiError,
+  ImprovementKeywordFilterError,
   updateImprovementStatus,
   appendImprovementEvidence,
   updateImprovementProduct,
@@ -15,6 +16,41 @@ vi.mock("@/shared/api/httpClient", () => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("改善課題の参照API", () => {
+  it("literalな検索語をqueryへencodeし、実際に適用した応答だけを返す", async () => {
+    const keyword = "100%_引用&日本語";
+    mocks.getRequest.mockResolvedValue(
+      new Response(JSON.stringify({ improvements: [], keywordFilter: keyword }))
+    );
+    const page = await getImprovements(1, "OPEN", undefined, 44, 20, "OPTIMUS_EDI", ` ${keyword} `);
+    const url = new URL(mocks.getRequest.mock.calls[0][0], "https://local.invalid");
+    expect(url.searchParams.get("keyword")).toBe(keyword);
+    expect(url.searchParams.get("productKey")).toBe("OPTIMUS_EDI");
+    expect(url.searchParams.get("beforeId")).toBe("44");
+    expect(page.keywordFilter).toBe(keyword);
+    expect(mocks.postRequest).not.toHaveBeenCalled();
+  });
+  it.each([undefined, null, "別の語", 123, true])(
+    "適用確認が%sの応答を検索済みと扱わない",
+    async (keywordFilter) => {
+      mocks.getRequest.mockResolvedValue(
+        new Response(JSON.stringify({ improvements: [{ title: "無条件の結果" }], keywordFilter }))
+      );
+      await expect(
+        getImprovements(1, undefined, undefined, undefined, 20, undefined, "必要な語")
+      ).rejects.toBeInstanceOf(ImprovementKeywordFilterError);
+    }
+  );
+  it("上限超過では通信せず、空白だけでは検索語を送らない", async () => {
+    await expect(
+      getImprovements(1, undefined, undefined, undefined, 20, undefined, "a".repeat(201))
+    ).rejects.toBeInstanceOf(RangeError);
+    expect(mocks.getRequest).not.toHaveBeenCalled();
+    mocks.getRequest.mockResolvedValue(new Response("{}"));
+    await getImprovements(1, undefined, undefined, undefined, 20, undefined, "　 ");
+    expect(mocks.getRequest).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/projects/1/improvements?limit=20"
+    );
+  });
   it("完全一致のキー・状態・排他的cursorをGET queryへ渡す", async () => {
     const saved = { improvementId: 32, projectId: 7, detail: "根拠" };
     mocks.getRequest.mockResolvedValue(

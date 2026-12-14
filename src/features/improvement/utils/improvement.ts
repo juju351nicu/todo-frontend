@@ -8,6 +8,8 @@ import { isProductKey } from "@/features/product/utils/product";
 
 /** Backendの改善課題キーと同じ入力上限。 */
 export const IMPROVEMENT_KEY_MAX_LENGTH = 64;
+/** Backendと同じ、改善課題の部分一致検索語のUTF-16文字数上限。 */
+export const IMPROVEMENT_KEYWORD_MAX_LENGTH = 200;
 
 /** Backendの件名と同じUTF-16文字数上限。 */
 export const IMPROVEMENT_TITLE_MAX_LENGTH = 120;

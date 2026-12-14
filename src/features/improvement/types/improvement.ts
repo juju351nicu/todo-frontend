@@ -61,6 +61,8 @@ export interface Improvement {
 export interface ImprovementPage {
   improvements: Improvement[];
   nextBeforeId: number | null;
+  /** Backendが適用した正規化済み検索語。旧接続や検索語なしでは省略する。 */
+  keywordFilter?: string;
   /** 現在の利用者が状態変更できる、このページ内のID。古いBackendでは空へ正規化する。 */
   statusUpdatableImprovementIds: number[];
   /** 現在ページの製品分類。旧Backendの未記録では存在しない。 */

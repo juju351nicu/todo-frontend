@@ -868,6 +868,12 @@ AI記録の「改善課題の下書きを作る」は、本人とTASK_READ/TASK_
 
 DB fixtureは各実DB journeyが依存する`auth-setup-<fixture>`だけが準備する。認証testのtagとprojectのmetadataを対応させ、改善課題・AI作業・公開画面のprojectはDB setupへ依存させない。global setupは認証fileとrun専用の非公開準備記録だけを初期化する。SQL実行前に対象を記録し、global teardownは部分失敗した対象を含め、今回準備を開始したfixtureだけを回収する。回収失敗でも残りとCookie fileを処理し、失敗対象の記録を残す。合成APIのprojectは除外環境変数なしでもDBを呼ばず、`E2E_SKIP_DATABASE_FIXTURE=true`によるSQL非実行の指定も引き続き使える。fixtureのSQLと通常Task・人実績の処理は変更しない。
 
+### キーワードで改善課題を探す
+
+`keywordFilter`の入力は検索時に確定し、200 UTF-16文字以内のtrim済み検索語を既存の状態・完全一致キー・製品と併用する。件名・現象・根拠・対応結果・課題キーをliteralな部分一致で検索する。typing中の語をpagingへ送らず、条件変更では旧一覧・cursor・遅い応答を失効させる。登録成功時や識別子の直接リンクは検索語を解除し、本人/参照権限変更では入力も消す。検索語をWeb Storageや画面routeへ保存しない。
+
+`getImprovements`はHTTPのqueryをencodeし、応答の`keywordFilter`と要求語を照合する。旧Backendの欠落、null、別の語を確認済みの検索結果へ変換しない。`ImprovementKeywordFilterError`では一覧を除去し、接続先の更新または語の解除を固定案内にする。HTTP 401/403/404は既存契約を維持する。入力と結果は標準Nuxt UIと共通themeを使い、検索の表示・解除だけでPOSTやTask登録を行わない。SQLとMCPの正本は[改善課題設計](../../todo-backend/docs/improvement-recording-design.md#キーワードでの重複確認)。画面browserは合成APIの契約であり、実MySQL/STDIOの検証とは区別する。
+
 ### 画面から改善課題を記録する
 
 参照するProjectを選ぶと、TASK_CREATEとProject操作権限を持つ利用者へ「改善課題を記録」を表示する。ACTIVEのProjectだけに記録し、担当・日程・通常Taskは作成しない。`ImprovementCreateForm`は`useDialogForm`で分類・件名・現象・根拠・課題キーを入力する。キーは一意な値を自動入力し、利用者も変更できる。既存POSTとSession/CSRFを使い、Backendの上限・必須条件を親の通知受理時にも検査する。

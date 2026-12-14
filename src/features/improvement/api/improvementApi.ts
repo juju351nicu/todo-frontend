@@ -13,6 +13,15 @@ import type {
 import HttpClient from "@/shared/api/httpClient";
 import type { ErrorResponse } from "@/shared/types/error";
 import { ApiError, ensureApiSuccess } from "@/shared/utils/apiError";
+import { IMPROVEMENT_KEYWORD_MAX_LENGTH } from "@/features/improvement/utils/improvement";
+
+/** 検索語が適用されていない応答を、検索結果として表示しないための契約エラー。 */
+export class ImprovementKeywordFilterError extends Error {
+  constructor() {
+    super("The improvement keyword filter was not confirmed");
+    this.name = "ImprovementKeywordFilterError";
+  }
+}
 
 /** 改善課題APIのHTTPエラー。表示へBackendの生本文を渡さない。 */
 export class ImprovementApiError extends ApiError {
@@ -45,6 +54,7 @@ export const recordImprovement = async (
  * @param beforeId 次ページの排他的cursor。undefinedは先頭
  * @param limit 1～100件
  * @param productKey 対象製品。UNASSIGNEDは未分類、undefinedはすべて
+ * @param keyword キー・件名・現象・根拠・対応結果の部分一致検索語。空白は条件なし
  * @throws ImprovementApiError 未認証・権限不足・参照不可・入力不正等のHTTP失敗
  */
 export const getImprovements = async (
@@ -53,18 +63,25 @@ export const getImprovements = async (
   improvementKey: string | undefined,
   beforeId: number | undefined,
   limit: number,
-  productKey?: ImprovementProductKey
+  productKey?: ImprovementProductKey,
+  keyword?: string
 ): Promise<ImprovementPage> => {
+  const normalizedKeyword = keyword?.trim() || undefined;
+  if (normalizedKeyword !== undefined && normalizedKeyword.length > IMPROVEMENT_KEYWORD_MAX_LENGTH)
+    throw new RangeError("Improvement keyword exceeds limit");
   const query = new URLSearchParams({ limit: String(limit) });
   if (status !== undefined) query.set("statusCode", status);
   if (improvementKey !== undefined) query.set("improvementKey", improvementKey);
   if (productKey !== undefined) query.set("productKey", productKey);
   if (beforeId !== undefined) query.set("beforeId", String(beforeId));
+  if (normalizedKeyword !== undefined) query.set("keyword", normalizedKeyword);
   const response = await HttpClient.getRequest(
     `/api/v1/projects/${projectId}/improvements?${query}`
   );
   await ensureApiSuccess(response, (status, body) => new ImprovementApiError(status, body));
   const payload = (await response.json()) as ImprovementPage;
+  if (normalizedKeyword !== undefined && payload.keywordFilter !== normalizedKeyword)
+    throw new ImprovementKeywordFilterError();
   const improvements = payload.improvements ?? [];
   const productMetadata = payload.productKeysByImprovementId;
   const hasProductMetadata =

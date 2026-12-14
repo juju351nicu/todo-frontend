@@ -6,7 +6,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { useUserStore } from "@/features/auth/stores/user";
 import { useTaskDraftStore } from "@/features/task/stores/taskDraft";
 import { useImprovementPage } from "@/features/improvement/composables/useImprovementPage";
-import { ImprovementApiError } from "@/features/improvement/api/improvementApi";
+import {
+  ImprovementApiError,
+  ImprovementKeywordFilterError,
+} from "@/features/improvement/api/improvementApi";
 
 const mocks = vi.hoisted(() => ({
   getProjects: vi.fn(),
@@ -98,6 +101,98 @@ beforeEach(() => {
 afterEach(() => scope?.stop());
 
 describe("保存した改善課題の閲覧・Task下書き", () => {
+  it("検索語は明示検索で確定し、ページング中の下書きを送らない", async () => {
+    const state = await ready();
+    state.keywordFilter.value = " 非同期検証 ";
+    expect(mocks.getImprovements).toHaveBeenCalledTimes(1);
+    await state.search();
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      undefined,
+      20,
+      undefined,
+      "非同期検証"
+    );
+    state.keywordFilter.value = "未確定の入力";
+    await state.nextPage();
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      10,
+      20,
+      undefined,
+      "非同期検証"
+    );
+    await state.previousPage();
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      undefined,
+      20,
+      undefined,
+      "非同期検証"
+    );
+    state.keywordFilter.value = "";
+    await state.search();
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      undefined,
+      20,
+      undefined
+    );
+    expect(state.canPrevious.value).toBe(false);
+  });
+  it("200 UTF-16文字を受け付け、超過語では検索せず現在の結果を保持する", async () => {
+    const state = await ready();
+    state.keywordFilter.value = "😀".repeat(100);
+    await state.search();
+    expect(mocks.getImprovements).toHaveBeenLastCalledWith(
+      1,
+      undefined,
+      undefined,
+      undefined,
+      20,
+      undefined,
+      "😀".repeat(100)
+    );
+    const calls = mocks.getImprovements.mock.calls.length;
+    state.keywordFilter.value += "a";
+    await state.search();
+    expect(mocks.getImprovements).toHaveBeenCalledTimes(calls);
+    expect(state.errorMessages.value.join()).toContain("200文字");
+    expect(state.page.value).toEqual(firstPage);
+  });
+  it("検索語を切り替えた後の旧応答と旧失敗を表示しない", async () => {
+    const state = await ready();
+    const old = deferred();
+    state.keywordFilter.value = "first:語";
+    mocks.getImprovements.mockReturnValueOnce(old.promise);
+    const pending = state.search();
+    state.keywordFilter.value = "second:語";
+    const newest = { ...firstPage, keywordFilter: "second:語" };
+    mocks.getImprovements.mockResolvedValueOnce(newest);
+    await state.search();
+    old.reject(new ImprovementKeywordFilterError());
+    await pending;
+    expect(state.page.value).toEqual(newest);
+    expect(state.errorMessages.value).toEqual([]);
+  });
+  it("接続先が検索語の適用を確認できなければ一覧を除去して固定案内を出す", async () => {
+    const state = await ready();
+    state.keywordFilter.value = "必要な語";
+    mocks.getImprovements.mockRejectedValueOnce(new ImprovementKeywordFilterError());
+    await state.search();
+    expect(state.page.value).toBeNull();
+    expect(state.isLoading.value).toBe(false);
+    expect(state.errorMessages.value.join()).toContain("検索の適用を確認できません");
+    expect(mocks.expireSession).not.toHaveBeenCalled();
+  });
   it("Projectなしの正常な空一覧を未読込と区別する", async () => {
     mocks.getProjects.mockResolvedValue([]);
     const state = setup();

@@ -9,6 +9,7 @@ import { useUserStore } from "@/features/auth/stores/user";
 import {
   getImprovements,
   ImprovementApiError,
+  ImprovementKeywordFilterError,
   updateImprovementStatus,
   appendImprovementEvidence,
   updateImprovementProduct,
@@ -30,6 +31,7 @@ import {
   isValidImprovementKeyFilter,
   isValidImprovementRecordInput,
   IMPROVEMENT_KEY_MAX_LENGTH,
+  IMPROVEMENT_KEYWORD_MAX_LENGTH,
   isImprovementStatus,
   isValidImprovementStatusInput,
   isValidImprovementEvidenceInput,
@@ -107,6 +109,7 @@ export const useImprovementPage = (
   let creationCommand: { fingerprint: string; request: ImprovementRecordRequest } | null = null;
   const statusFilter = ref<ImprovementStatus | "ALL">("ALL");
   const keyFilter = ref("");
+  const keywordFilter = ref("");
   const productFilter = ref<ImprovementProductKey>(ALL_PRODUCTS_FILTER);
   const page = ref<ImprovementPage | null>(null);
   const selectedImprovement = ref<Improvement | null>(null);
@@ -145,6 +148,7 @@ export const useImprovementPage = (
   let applyingLink = false;
   let activeQuery: string | null = null;
   let appliedKey = "";
+  let appliedKeyword = "";
   /** 登録先・利用者・入力期間を離れた処理を、同じProjectへ戻った後にも採用しない。 */
   const clearCreation = (): void => {
     creationRequests.begin();
@@ -315,6 +319,8 @@ export const useImprovementPage = (
   };
   /** 利用者/参照権限変更と画面終了でProject取得も失効させる。 */
   const clearAll = (): void => {
+    keywordFilter.value = "";
+    appliedKeyword = "";
     consumedDraftKey.value = undefined;
     clearCreation();
     projectRequests.begin();
@@ -328,7 +334,12 @@ export const useImprovementPage = (
   /** 401は共通Session破棄、403/404は旧表示を除去し、通信失敗は固定案内へ変換する。 */
   const handleFailure = async (error: unknown): Promise<void> => {
     if (isUnauthorizedApiError(error)) await expireSession(clearAll);
-    else if (
+    else if (error instanceof ImprovementKeywordFilterError) {
+      clearList();
+      errorMessages.value = [
+        "接続先でキーワード検索の適用を確認できません。接続先を更新するか、検索語を空にして再検索してください。",
+      ];
+    } else if (
       error instanceof ImprovementApiError &&
       (error.status === 403 || error.status === 404)
     ) {
@@ -377,7 +388,14 @@ export const useImprovementPage = (
       !projects.value.some((project) => project.projectId === sourceProjectId)
     )
       return false;
-    const query = `${sourceProjectId}:${statusFilter.value}:${productFilter.value}:${appliedKey}:${beforeId ?? "first"}`;
+    const query = JSON.stringify([
+      sourceProjectId,
+      statusFilter.value,
+      productFilter.value,
+      appliedKey,
+      appliedKeyword,
+      beforeId ?? null,
+    ]);
     if (activeQuery === query) return false;
     activeQuery = query;
     const isCurrent = listRequests.begin();
@@ -392,7 +410,8 @@ export const useImprovementPage = (
         appliedKey || undefined,
         beforeId,
         PAGE_SIZE,
-        productFilter.value === ALL_PRODUCTS_FILTER ? undefined : productFilter.value
+        productFilter.value === ALL_PRODUCTS_FILTER ? undefined : productFilter.value,
+        ...(appliedKeyword ? ([appliedKeyword] as const) : [])
       );
       if (!isCurrent()) return false;
       if (
@@ -415,19 +434,27 @@ export const useImprovementPage = (
       }
     }
   };
-  /** 空欄またはBackendと同じキー形式だけで先頭から検索する。 */
+  /** キー形式と検索語の上限を確認し、確定した条件で先頭から検索する。 */
   const search = async (): Promise<void> => {
     if (disposed || !canRead.value) return;
     noticeMessage.value = "";
     const key = keyFilter.value.trim();
+    const keyword = keywordFilter.value.trim();
     if (!isValidImprovementKeyFilter(key)) {
       errorMessages.value = [
         `課題キーは英大文字で始まる${IMPROVEMENT_KEY_MAX_LENGTH}文字以内の英大文字・数字・_・-で入力してください。`,
       ];
       return;
     }
-    if (key !== appliedKey) {
+    if (keyword.length > IMPROVEMENT_KEYWORD_MAX_LENGTH) {
+      errorMessages.value = [
+        `検索語は${IMPROVEMENT_KEYWORD_MAX_LENGTH}文字以内で入力してください。`,
+      ];
+      return;
+    }
+    if (key !== appliedKey || keyword !== appliedKeyword) {
       appliedKey = key;
+      appliedKeyword = keyword;
       clearList();
     }
     if (await loadPage(undefined)) previousCursors.value = [];
@@ -504,6 +531,8 @@ export const useImprovementPage = (
       try {
         keyFilter.value = accepted.improvementKey;
         appliedKey = accepted.improvementKey;
+        keywordFilter.value = "";
+        appliedKeyword = "";
         statusFilter.value = "ALL";
         productFilter.value = ALL_PRODUCTS_FILTER;
       } finally {
@@ -627,6 +656,8 @@ export const useImprovementPage = (
       projectId.value = undefined;
       keyFilter.value = "";
       appliedKey = "";
+      keywordFilter.value = "";
+      appliedKeyword = "";
       statusFilter.value = "ALL";
       productFilter.value = ALL_PRODUCTS_FILTER;
     } finally {
@@ -865,6 +896,7 @@ export const useImprovementPage = (
     getProductLabel,
     isEditorBusy,
     keyFilter,
+    keywordFilter,
     page,
     selectedImprovement,
     errorMessages,

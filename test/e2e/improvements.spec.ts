@@ -34,6 +34,7 @@ const mockApplication = async (
   let loseRecordReply = false;
   let rejectRecord: number | null = null;
   let rejectRead: number | null = null;
+  let ignoreKeyword = false;
   const evidenceRequests: Record<string, unknown>[] = [];
   const evidenceReceipts = new Map<string, { fingerprint: string; accepted: typeof ISSUE }>();
   let loseEvidenceReply = false;
@@ -430,7 +431,19 @@ const mockApplication = async (
     } else if (/\/projects\/(1|3|4)\/improvements$/.test(url.pathname)) {
       queries.push(url);
       const selectedStatus = url.searchParams.get("statusCode");
+      const keyword = url.searchParams.get("keyword");
+      const keywordMatches =
+        ignoreKeyword ||
+        keyword === null ||
+        [
+          currentIssue.improvementKey,
+          currentIssue.title,
+          currentIssue.detail,
+          currentIssue.evidence,
+          currentIssue.resolution,
+        ].some((value) => value.toLowerCase().includes(keyword.toLowerCase()));
       body =
+        !keywordMatches ||
         (selectedStatus !== null && selectedStatus !== currentIssue.statusCode) ||
         (url.searchParams.has("productKey") &&
           url.searchParams.get("productKey") !== currentProductKey) ||
@@ -476,6 +489,8 @@ const mockApplication = async (
                   ? []
                   : initialStatusUpdatableIds,
               };
+      if (keyword !== null && !ignoreKeyword)
+        (body as Record<string, unknown>).keywordFilter = keyword;
       if (currentProductKey !== undefined)
         (body as Record<string, unknown>).productCatalog = masterCatalog(
           Number(url.pathname.split("/")[4])
@@ -514,6 +529,9 @@ const mockApplication = async (
     await route.fulfill({ json: body, headers });
   });
   return {
+    ignoreKeywordSearch: () => {
+      ignoreKeyword = true;
+    },
     created,
     queries,
     unexpected,
@@ -684,6 +702,61 @@ for (const width of [1280, 390]) {
     expect(fixture.errors).toEqual([]);
   });
 }
+
+for (const width of [390, 1280]) {
+  test(`改善課題のキーワードを検索しliteral文字・解除・狭幅を保つ: ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const fixture = await mockApplication(page);
+    fixture.setCurrentIssue({ evidence: "前 100%_根拠 後" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/improvements");
+    await openProject(page);
+    const keyword = page.getByRole("textbox", { name: "キーワード", exact: true });
+    await keyword.fill(" 100%_根拠 ");
+    await keyword.press("Enter");
+    await expect(page.getByRole("heading", { name: ISSUE.title, exact: true })).toBeVisible();
+    await expect(page.getByText("適用中の検索語: 100%_根拠", { exact: true })).toBeVisible();
+    expect(fixture.queries.at(-1)?.searchParams.get("keyword")).toBe("100%_根拠");
+    await keyword.fill("該当しない語");
+    await keyword.press("Enter");
+    await expect(
+      page.getByText("条件に一致する改善課題はありません。", { exact: true })
+    ).toBeVisible();
+    await keyword.fill("");
+    await keyword.press("Enter");
+    await expect(page.getByRole("heading", { name: ISSUE.title, exact: true })).toBeVisible();
+    expect(fixture.queries.at(-1)?.searchParams.has("keyword")).toBe(false);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    expect(fixture.recordRequests).toEqual([]);
+    expect(fixture.created).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+    expect(fixture.errors).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath(`keyword-${width}.png`),
+      animations: "disabled",
+    });
+  });
+}
+
+test("旧接続がkeywordを無視したら無条件の一覧を検索結果として表示しない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  fixture.ignoreKeywordSearch();
+  await page.goto("/improvements");
+  await openProject(page);
+  const keyword = page.getByRole("textbox", { name: "キーワード", exact: true });
+  await keyword.fill("必要な語");
+  await keyword.press("Enter");
+  await expect(page.getByText(/接続先でキーワード検索の適用を確認できません/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: ISSUE.title, exact: true })).toHaveCount(0);
+  await keyword.fill("");
+  await keyword.press("Enter");
+  await expect(page.getByRole("heading", { name: ISSUE.title, exact: true })).toBeVisible();
+  expect(fixture.recordRequests).toEqual([]);
+  expect(fixture.errors).toEqual([]);
+});
 
 test("状態・完全一致キー・cursorで検索し前のページへ戻る", async ({ page }) => {
   const fixture = await mockApplication(page);
