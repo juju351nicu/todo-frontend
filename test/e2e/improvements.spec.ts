@@ -2124,3 +2124,70 @@ test("根拠追記の応答消失は同一commandで再送し、現在の追加�
   expect(fixture.created).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
 });
+
+/** 長い選択値でも狭幅の検索欄をCard内へ収め、操作可能な幅を保つ。 */
+test("長いProject名でも320/390pxの検索フォームを切り取らない", async ({ page }) => {
+  const fixture = await mockApplication(page);
+  const name = "長い名前を持つ検索確認用プロジェクト".repeat(3);
+  const key = "BROWSER-KEYWORD-LONG-PROJECT";
+  await page.route("**/api/v1/projects", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: {
+        "Access-Control-Allow-Origin": "http://localhost:8081",
+        "Access-Control-Allow-Credentials": "true",
+      },
+      json: {
+        projects: [
+          {
+            projectId: 1,
+            projectKey: key,
+            name,
+            status: "ACTIVE",
+            projectRole: "OWNER",
+            updatedAt: NOW,
+            version: 0,
+          },
+        ],
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/improvements");
+  await openProject(page, `${name} (${key})`);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const form = page
+      .locator("form")
+      .filter({ has: page.getByRole("textbox", { name: "キーワード", exact: true }) });
+    const geometry = await form.evaluate((element) => {
+      const parent = element.parentElement!.getBoundingClientRect();
+      return {
+        parentRight: parent.right,
+        parentLeft: parent.left,
+        viewport: document.documentElement.clientWidth,
+        controls: [...element.querySelectorAll("input,button")].map((control) => {
+          const box = control.getBoundingClientRect();
+          return { left: box.left, right: box.right, width: box.width };
+        }),
+      };
+    });
+    expect(geometry.controls.length).toBeGreaterThan(5);
+    for (const box of geometry.controls) {
+      expect(box.right, `viewport=${width}`).toBeLessThanOrEqual(
+        Math.min(geometry.parentRight, geometry.viewport)
+      );
+      expect(box.left).toBeGreaterThanOrEqual(geometry.parentLeft);
+      expect(box.width).toBeGreaterThan(20);
+    }
+    await page.getByRole("textbox", { name: "キーワード", exact: true }).fill("非同期検証");
+    await page.getByRole("button", { name: "検索", exact: true }).click();
+    await expect(page.getByText("適用中の検索語: 非同期検証", { exact: true })).toBeVisible();
+  }
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.created).toEqual([]);
+});

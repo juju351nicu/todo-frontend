@@ -126,7 +126,10 @@ const statuses = [
         noticeMessage
       }}</StatusAlert>
       <UCard class="mb-4">
-        <form class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-end" @submit.prevent="search">
+        <form
+          class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-end"
+          @submit.prevent="search"
+        >
           <UFormField label="参照するProject"
             ><USelect
               v-model="projectId"

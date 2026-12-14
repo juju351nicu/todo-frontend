@@ -1,6 +1,12 @@
 # Playwright E2E実行手順
 
-更新日: 2026-10-04
+更新日: 2026-12-14
+
+## 改善課題の狭幅検索回帰（2026-12-14）
+
+`chromium-improvements`の「長いProject名」検査は、APIで許容する長さのProject名を選び、320/390pxで全検索入力と操作buttonがCardの内側に収まること、検索を実行できることを確認する。合成Session/APIを使い、DBやTaskは書き換えない。修正前は320pxの操作右端1,115.25pxが親右端304pxを超えて失敗した。検索gridの狭幅を1列とし、既存sm2列/lg3列は維持する。
+
+課題検索のproduction画面から通常Session/CSRF・実HTTP API・専用local MySQL fixtureまでの通し確認も実施した。検索語の確定/ページ送り、特殊文字、製品/Project切替、参照不可Projectの404と修正後320/390pxを確認し、試験用account/Project/課題を回収した。既存Taskのversion/進捗は不変。本番DB・配備・大量データ性能は未検証。技術記録は[Backendの機能引き継ぎ](../../todo-backend/docs/agent-work-session-handoff.md)、[今回の検証](../../作業スクリプト/work-management-agent-sessions/results/20261214-keyword-http-browser/verification.json)を参照する。
 
 ## 目的と範囲
 
