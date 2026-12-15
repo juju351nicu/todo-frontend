@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   router: {
     push: vi.fn(),
     replace: vi.fn(),
+    resolve: vi.fn(),
   },
   userStore: {
     authLogin: vi.fn(),
@@ -45,6 +46,12 @@ describe("useLoginPage", () => {
     mocks.route.query = {};
     mocks.router.push.mockResolvedValue(undefined);
     mocks.router.replace.mockResolvedValue(undefined);
+    mocks.router.resolve.mockImplementation((path) => ({
+      fullPath: path,
+      name: "AgentWork",
+      meta: { requiresAuth: true },
+      matched: [{ meta: { requiresAuth: true } }],
+    }));
     mocks.userStore.restoreSession.mockResolvedValue(false);
     mocks.userStore.permissionCodes = ["TASK_READ_OWN"];
   });
@@ -120,6 +127,49 @@ describe("useLoginPage", () => {
     expect(page.isLoading.value).toBe(false);
   });
 
+  it("保護画面の直接リンクをログイン画面の再読込用URLに保持し、成功後に戻る", async () => {
+    const returnTo =
+      "/agent-work?projectId=1&taskId=1150&sessionId=11111111-1111-4111-8111-111111111111";
+    mocks.route.query = { reason: "login_required", returnTo };
+    mocks.userStore.authLogin.mockResolvedValue(true);
+    const page = useLoginPage();
+    await page.initialize();
+    expect(mocks.router.replace).toHaveBeenCalledWith({ path: "/", query: { returnTo } });
+    await page.submitForm();
+    expect(mocks.router.push).toHaveBeenCalledWith(returnTo);
+  });
+  it("既存Sessionを復元した場合も直接リンクへ戻る", async () => {
+    const returnTo = "/improvements?projectId=1&improvementKey=WM-ONE";
+    mocks.route.query = { returnTo };
+    mocks.userStore.restoreSession.mockResolvedValue(true);
+    const page = useLoginPage();
+    await page.initialize();
+    expect(mocks.router.push).toHaveBeenCalledWith(returnTo);
+  });
+  it("重複した復帰先はURLから除き、既定画面へ進む", async () => {
+    mocks.route.query = { reason: "login_required", returnTo: ["/agent-work", "/agent-work"] };
+    mocks.userStore.authLogin.mockResolvedValue(true);
+    const page = useLoginPage();
+    await page.initialize();
+    expect(mocks.router.replace).toHaveBeenCalledWith({ path: "/", query: {} });
+    await page.submitForm();
+    expect(mocks.router.push).toHaveBeenCalledWith({ name: "Dashboard" });
+  });
+  it("Session復元中のquery変更を古い直接リンクへ戻さない", async () => {
+    let complete;
+    mocks.userStore.restoreSession.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      })
+    );
+    mocks.route.query = { returnTo: "/agent-work" };
+    const page = useLoginPage();
+    const initialization = page.initialize();
+    mocks.route.query = { returnTo: "/improvements?projectId=1" };
+    complete(true);
+    await initialization;
+    expect(mocks.router.push).toHaveBeenCalledWith("/improvements?projectId=1");
+  });
   it("認証失敗時は利用者向けメッセージを表示する", async () => {
     mocks.userStore.authLogin.mockRejectedValue(new AuthApiError(401, null));
     const page = useLoginPage();

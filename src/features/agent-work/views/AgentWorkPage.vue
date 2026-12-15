@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ROUTE_NAMES } from "@/app/router/routeNames";
+import {
+  buildAgentWorkSessionLink,
+  readAgentWorkLink,
+} from "@/features/agent-work/utils/agentWorkLink";
 import type { AgentWorkProductSelection } from "@/features/agent-work/types/agentWork";
 import AgentWorkVerificationDetails from "@/features/agent-work/components/AgentWorkVerificationDetails.vue";
 import EvidenceText from "@/shared/components/EvidenceText.vue";
@@ -19,6 +25,17 @@ import {
 } from "@/features/time-tracking/utils/timeTracking";
 import StatusAlert from "@/shared/components/StatusAlert.vue";
 
+const route = useRoute();
+const router = useRouter();
+/** 閉じた区間だけをURLから除き、同じ画面の他のqueryを保持する。 */
+const clearSessionLink = (): void => {
+  if (route.name !== ROUTE_NAMES.agentWork) return;
+  const query = { ...route.query };
+  delete query.projectId;
+  delete query.taskId;
+  delete query.sessionId;
+  void router.replace({ name: ROUTE_NAMES.agentWork, query });
+};
 const {
   canRead,
   statusFilter,
@@ -33,6 +50,8 @@ const {
   isRecordsLoading,
   errorMessages,
   recordErrorMessages,
+  isLinkLoading,
+  linkErrorMessages,
   isRecordsOpen,
   canPrevious,
   canNext,
@@ -44,7 +63,10 @@ const {
   previousPage,
   nextRecords,
   previousRecords,
-} = useAgentWorkPage();
+} = useAgentWorkPage(
+  () => (route.name === ROUTE_NAMES.agentWork ? readAgentWorkLink(route.query) : { kind: "none" }),
+  clearSessionLink
+);
 const sessionListHeading = ref<HTMLElement | null>(null);
 /** 条件の切替後は一覧見出しへfocusを移し、レポート内の起点から結果へ進める。 */
 const filterProduct = async (product: AgentWorkProductSelection | null): Promise<void> => {
@@ -88,6 +110,10 @@ const statuses = [
     <StatusAlert v-if="errorMessages.length" type="error" class="mb-4"
       ><div v-for="message in errorMessages" :key="message">{{ message }}</div></StatusAlert
     >
+    <p v-if="isLinkLoading" role="status" class="mb-4">リンク先のAI作業を読み込んでいます。</p>
+    <StatusAlert v-if="linkErrorMessages.length" type="error" class="mb-4">
+      <p v-for="message in linkErrorMessages" :key="message">{{ message }}</p>
+    </StatusAlert>
     <StatusAlert type="info" class="mb-4"
       >AI作業区間の経過時間です。人の実績工数には加算されません。応答待ちの作業は、長い処理中の場合もあります。</StatusAlert
     >
@@ -183,6 +209,16 @@ const statuses = [
       :ui="{ content: 'max-w-240' }"
     >
       <template #body>
+        <UButton
+          v-if="selectedSession"
+          :to="buildAgentWorkSessionLink(selectedSession)"
+          target="_blank"
+          icon="i-mdi-link-variant"
+          color="neutral"
+          variant="outline"
+          class="mb-4"
+          >この区間へのリンク</UButton
+        >
         <StatusAlert v-if="issueDraft.errorMessages.value.length" type="error" class="mb-4">
           <p v-for="message in issueDraft.errorMessages.value" :key="message">{{ message }}</p>
         </StatusAlert>

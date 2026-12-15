@@ -8,6 +8,9 @@ export const DISPLAY_MESSAGES = {
     requestFailed: "処理を完了できませんでした。しばらくしてから再度お試しください。",
   },
   agentWork: {
+    invalidLink: "AI作業のリンクが正しくありません。Project・Task・区間の指定を確認してください。",
+    linkUnavailable:
+      "リンク先のAI作業を取得できませんでした。参照権限や対象を確認し、再読み込みしてください。",
     productFilterUnsupported:
       "接続先で製品の絞り込みを確認できません。絞り込みを解除して表示してください。",
     readUnavailable: "AI作業の参照権限または対象を確認してください。",

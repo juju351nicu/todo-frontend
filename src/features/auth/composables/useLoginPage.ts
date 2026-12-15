@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { AUTHENTICATED_HOME_ROUTE_NAME, LOGIN_REQUIRED_QUERY } from "@/app/router/authorization";
+import { LOGIN_RETURN_QUERY_KEY, readLoginReturnPath } from "@/app/router/loginReturn";
 import AuthApi, { AuthApiError } from "@/features/auth/api/authApi";
 import { useUserStore } from "@/features/auth/stores/user";
 import type { LoginRequest } from "@/features/auth/types/auth";
@@ -30,7 +31,7 @@ const readQueryValue = (value: unknown): string | undefined => {
 
 /**
  * ログイン画面の入力、Session復元、OAuth2開始および認証後遷移を提供する。
- * 認証後はSessionのpermissionから利用可能な既定画面を選択する。
+ * 認証後は検証済みの保護画面へ戻り、指定がなければDashboardへ進む。現在permissionはRouter guardで再確認する。
  *
  * `loginNotice`は、Router guardが未ログインの保護画面アクセスをLoginへ戻したとき（`LOGIN_REQUIRED_QUERY`）の
  * 案内文。エラーではないため`errorMessages`とは分け、ログイン操作を始めても消さない。
@@ -56,21 +57,29 @@ export const useLoginPage = () => {
     isShowModal.value = true;
   };
 
+  /** queryは外部入力として検証し、既存のroute定義と認可guardを通る復帰先だけを使う。 */
+  const readReturnPath = (): string | undefined =>
+    readLoginReturnPath(route.query[LOGIN_RETURN_QUERY_KEY], (path) => router.resolve(path));
+
+  /** 復帰先を現在のqueryから読み、入力待ち中に変更された古いリンクへ戻さない。 */
+  const resolveLoginDestination = () => readReturnPath() ?? { name: AUTHENTICATED_HOME_ROUTE_NAME };
+
   /**
-   * ログイン画面を初期化する。既存Sessionがあれば既定画面へ移動し、なければ要ログインの案内とOAuth2エラーを
-   * queryから表示する。表示したqueryは、再読込や共有URLで同じ案内が繰り返し出ないようURLから除去する。
+   * ログイン画面を初期化する。既存Sessionがあれば復帰先へ移動し、なければ要ログインの案内とOAuth2エラーを
+   * queryから表示する。表示した案内はURLから除き、検証済みの復帰先はログイン前の再読込に備えて保持する。
    */
   const initialize = async (): Promise<void> => {
     if (await userStore.restoreSession(true)) {
-      await router.push({
-        name: AUTHENTICATED_HOME_ROUTE_NAME,
-      });
+      await router.push(resolveLoginDestination());
       return;
     }
 
     const isLoginRequired = readQueryValue(route.query.reason) === LOGIN_REQUIRED_QUERY.reason;
     const oauthError = readQueryValue(route.query.oauthError);
-    if (!isLoginRequired && oauthError === undefined) {
+    const returnPath = readReturnPath();
+    const hasInvalidReturnPath =
+      route.query[LOGIN_RETURN_QUERY_KEY] !== undefined && returnPath === undefined;
+    if (!isLoginRequired && oauthError === undefined && !hasInvalidReturnPath) {
       return;
     }
 
@@ -80,7 +89,10 @@ export const useLoginPage = () => {
     if (oauthError !== undefined) {
       showErrors([OAUTH_ERROR_MESSAGES[oauthError] ?? OAUTH_ERROR_MESSAGES.login_failed]);
     }
-    await router.replace({ path: route.path, query: {} });
+    await router.replace({
+      path: route.path,
+      query: returnPath ? { [LOGIN_RETURN_QUERY_KEY]: returnPath } : {},
+    });
   };
 
   /** ログインIDとパスワードでログインする。 */
@@ -96,9 +108,7 @@ export const useLoginPage = () => {
         showErrors([DISPLAY_MESSAGES.auth.sessionRestoreFailed]);
         return;
       }
-      await router.push({
-        name: AUTHENTICATED_HOME_ROUTE_NAME,
-      });
+      await router.push(resolveLoginDestination());
     } catch (error: unknown) {
       if (error instanceof AuthApiError) {
         if (error.status === 401) {

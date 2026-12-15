@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { savedProgressScoreFixture } from "../fixtures/progressScore";
 import { savedImportDiagnosticsFixture } from "../fixtures/importDiagnostics";
+import type { AgentWorkSession } from "../../src/features/agent-work/types/agentWork";
 import type { ProgressScoreBreakdown } from "../../src/shared/types/progressScore";
 
 const NOW = "2026-11-28T14:00:00Z";
@@ -179,6 +180,9 @@ const mockApplication = async (
   page: Page,
   options: {
     empty?: boolean;
+    loginRequired?: boolean;
+    expireListOnce?: boolean;
+    linkedSession?: AgentWorkSession;
     unauthorized?: boolean;
     readable?: boolean;
     creatable?: boolean;
@@ -198,6 +202,8 @@ const mockApplication = async (
   const createdImprovements: Record<string, unknown>[] = [];
   let savedImprovement: Record<string, unknown> | null = null;
   let sessionExpired = false;
+  let authenticated = !options.loginRequired;
+  let expireListOnce = !!options.expireListOnce;
   let savedTask: Record<string, unknown> | null = null;
   const project = {
     projectId: 3,
@@ -248,7 +254,7 @@ const mockApplication = async (
     }
     let body: unknown = {};
     if (url.pathname.endsWith("/session")) {
-      if (sessionExpired) {
+      if (sessionExpired || !authenticated) {
         await route.fulfill({ status: 401, headers });
         return;
       }
@@ -264,6 +270,16 @@ const mockApplication = async (
               ? ["TASK_READ", "TASK_CREATE", "PROJECT_READ"]
               : ["TASK_READ"],
       };
+    } else if (url.pathname === "/api/v1/login" && route.request().method() === "POST") {
+      authenticated = true;
+      sessionExpired = false;
+      body = {};
+    } else if (
+      options.linkedSession &&
+      url.pathname ===
+        `/api/v1/projects/${options.linkedSession.projectId}/tasks/${options.linkedSession.taskId}/agent-sessions/${options.linkedSession.sessionId}`
+    ) {
+      body = options.linkedSession;
     } else if (url.pathname.endsWith("/time-tracking/current"))
       body = { serverTime: NOW, timer: null };
     else if (url.pathname.endsWith("/notifications"))
@@ -276,7 +292,8 @@ const mockApplication = async (
         generatedAt: NOW,
       };
     else if (url.pathname === "/api/v1/agent-sessions") {
-      if (options.unauthorized) {
+      if (options.unauthorized || expireListOnce) {
+        expireListOnce = false;
         sessionExpired = true;
         await route.fulfill({ status: 401, headers });
         return;
@@ -765,7 +782,9 @@ test("参照中の401でログインへ戻り旧案件を残さない", async ({
   );
   await page.goto("/agent-work");
   await expiredSessionResponse;
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByPlaceholder("ログインID", { exact: true })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/");
+  expect(new URL(page.url()).searchParams.get("returnTo")).toBe("/agent-work");
   await expect(page.getByRole("heading", { name: "Optimus移行" })).toHaveCount(0);
 });
 
@@ -1479,3 +1498,159 @@ for (const width of [390, 1280]) {
     expect(fixture.createdImprovements).toEqual([]);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`区間の直接リンクで一覧外の終了作業を開き、再読込・閉じる操作を保持する ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const requests: { method: string; path: string }[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/v1/"))
+        requests.push({ method: request.method(), path: new URL(request.url()).pathname });
+    });
+    const session: AgentWorkSession = {
+      ...SESSIONS[0]!,
+      statusCode: "FINISHED",
+      endedAt: NOW,
+      threadLabel: "リンク先の終了作業",
+    };
+    await mockApplication(page, { empty: true, linkedSession: session });
+    const url = `/agent-work?projectId=1&taskId=15&sessionId=${FIRST}&keep=1`;
+    await page.goto(url);
+    const dialog = page.getByRole("dialog", { name: "作業記録・検証結果" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("リンク先の終了作業", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("検証結果を保存しました", { exact: true })).toBeVisible();
+    const link = dialog.getByRole("link", { name: "この区間へのリンク" });
+    await expect(link).toHaveAttribute(
+      "href",
+      `/agent-work?projectId=1&taskId=15&sessionId=${FIRST}`
+    );
+    await expect(link).toHaveAttribute("target", "_blank");
+    expect(await link.getAttribute("href")).not.toMatch(/token|threadLabel|workspacePath/i);
+    await link.focus();
+    await expect(link).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(`session-direct-link-${width}.png`),
+      fullPage: true,
+    });
+    await page.reload();
+    await expect(page.getByRole("dialog", { name: "作業記録・検証結果" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/agent-work\?keep=1$/);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "AI作業", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(
+      requests.filter(
+        (request) => request.path === `/api/v1/projects/1/tasks/15/agent-sessions/${FIRST}`
+      )
+    ).toHaveLength(2);
+    expect(requests.filter((request) => !["GET", "OPTIONS"].includes(request.method))).toEqual([]);
+  });
+}
+
+test("不正な区間リンクと参照不能を固定案内にし、権限なしで区間を取得しない", async ({ page }) => {
+  await mockApplication(page);
+  const requested: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/agent-sessions/")) requested.push(request.url());
+  });
+  await page.goto(`/agent-work?projectId=1&taskId=15&sessionId=${FIRST}&sessionId=${SECOND}`);
+  await expect(
+    page.getByText(
+      "AI作業のリンクが正しくありません。Project・Task・区間の指定を確認してください。",
+      { exact: true }
+    )
+  ).toBeVisible();
+  expect(requested).toEqual([]);
+  await page.route(`**/api/v1/projects/1/tasks/15/agent-sessions/${FIRST}`, (route) =>
+    route.fulfill({ status: 404, json: { message: "非公開の本文" } })
+  );
+  await page.goto(`/agent-work?projectId=1&taskId=15&sessionId=${FIRST}`);
+  await expect(
+    page.getByText(
+      "リンク先のAI作業を取得できませんでした。参照権限や対象を確認し、再読み込みしてください。",
+      { exact: true }
+    )
+  ).toBeVisible();
+  await expect(page.getByText("非公開の本文")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Optimus移行", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  requested.length = 0;
+  await mockApplication(page, { readable: false });
+  await page.goto(`/agent-work?projectId=1&taskId=15&sessionId=${FIRST}`);
+  await expect(page).toHaveURL(/\/forbidden/);
+  expect(requested).toEqual([]);
+});
+
+for (const width of [1280, 390]) {
+  test(`未認証の区間リンクはログイン前の再読込とローカル認証を跨いで元の記録を開く ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const session: AgentWorkSession = { ...SESSIONS[0]!, statusCode: "FINISHED", endedAt: NOW };
+    await mockApplication(page, { empty: true, loginRequired: true, linkedSession: session });
+    const requests: { method: string; path: string }[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/v1/"))
+        requests.push({ method: request.method(), path: new URL(request.url()).pathname });
+    });
+    const target = `/agent-work?projectId=1&taskId=15&sessionId=${FIRST}`;
+    await page.goto(target);
+    await expect(page.getByPlaceholder("ログインID", { exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("returnTo")).toBe(target);
+    expect(requests.filter((request) => request.path.includes("/agent-sessions/"))).toEqual([]);
+    await page.reload();
+    await expect(page.getByPlaceholder("ログインID", { exact: true })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("returnTo")).toBe(target);
+    await page.getByPlaceholder("ログインID", { exact: true }).fill("ui-agent-test");
+    await page.getByPlaceholder("パスワード", { exact: true }).fill("test-password");
+    await page.getByRole("button", { name: "ログイン", exact: true }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/agent-work\\?projectId=1&taskId=15&sessionId=${FIRST}$`)
+    );
+    const dialog = page.getByRole("dialog", { name: "作業記録・検証結果" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("検証結果を保存しました", { exact: true })).toBeVisible();
+    expect(requests.filter((request) => !["GET", "OPTIONS"].includes(request.method))).toEqual([
+      { method: "POST", path: "/api/v1/login" },
+    ]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+  });
+}
+
+test("区間の参照中401から再認証した後も同じ記録へ戻る", async ({ page }) => {
+  const session: AgentWorkSession = { ...SESSIONS[0]!, statusCode: "FINISHED", endedAt: NOW };
+  await mockApplication(page, { expireListOnce: true, linkedSession: session });
+  const target = `/agent-work?projectId=1&taskId=15&sessionId=${FIRST}`;
+  await page.goto(target);
+  await expect(page.getByPlaceholder("ログインID", { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("returnTo")).toBe(target);
+  await page.getByPlaceholder("ログインID", { exact: true }).fill("ui-agent-test");
+  await page.getByPlaceholder("パスワード", { exact: true }).fill("test-password");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "作業記録・検証結果" })).toBeVisible();
+});
+
+test("直接リンクの復帰先もログイン後の現在権限で拒否する", async ({ page }) => {
+  await mockApplication(page, { loginRequired: true, readable: false });
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/agent-sessions/")) reads.push(request.url());
+  });
+  await page.goto(`/agent-work?projectId=1&taskId=15&sessionId=${FIRST}`);
+  await expect(page.getByPlaceholder("ログインID", { exact: true })).toBeVisible();
+  await page.getByPlaceholder("ログインID", { exact: true }).fill("ui-agent-test");
+  await page.getByPlaceholder("パスワード", { exact: true }).fill("test-password");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page).toHaveURL(/\/forbidden$/);
+  expect(reads).toEqual([]);
+});

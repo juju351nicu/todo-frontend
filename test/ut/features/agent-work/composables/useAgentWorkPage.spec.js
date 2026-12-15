@@ -8,6 +8,7 @@ import {
 import { useAgentWorkPage } from "@/features/agent-work/composables/useAgentWorkPage";
 
 const mocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
   getSessions: vi.fn(),
   getRecords: vi.fn(),
   expireSession: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/features/auth/composables/useSessionExpiry", () => ({
 }));
 vi.mock("@/features/agent-work/api/agentWorkApi", async () => ({
   ...(await vi.importActual("@/features/agent-work/api/agentWorkApi")),
+  getAgentWorkSession: mocks.getSession,
   getAgentWorkSessions: mocks.getSessions,
   getAgentWorkRecords: mocks.getRecords,
 }));
@@ -48,9 +50,9 @@ const pending = () => {
   return { promise, resolve, reject };
 };
 let scope;
-const createPage = () => {
+const createPage = (...options) => {
   scope = effectScope();
-  return scope.run(useAgentWorkPage);
+  return scope.run(() => useAgentWorkPage(...options));
 };
 
 describe("AI作業一覧の取得・所有範囲・遅延応答", () => {
@@ -297,5 +299,186 @@ describe("AI作業一覧の取得・所有範囲・遅延応答", () => {
     response.resolve(list);
     await loading;
     expect(page.page.value).toBeNull();
+  });
+});
+
+describe("AI作業区間の直接リンク", () => {
+  const target = { kind: "target", projectId: 1, taskId: 10, sessionId: "first" };
+  const settle = async () => {
+    for (let index = 0; index < 6; index++) await nextTick();
+  };
+  let request;
+  let clearLink;
+  const linkedPage = () => createPage(() => request.value, clearLink);
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.mounted = [];
+    mocks.userStore = reactive({
+      accountId: 1,
+      readable: true,
+      hasPermission() {
+        return this.readable;
+      },
+    });
+    request = reactive({ value: { ...target } });
+    clearLink = vi.fn(() => {
+      request.value = { kind: "none" };
+    });
+    mocks.getSession.mockResolvedValue({ ...firstSession, statusCode: "FINISHED" });
+    mocks.getSessions.mockResolvedValue({ ...list, sessions: [] });
+    mocks.getRecords.mockResolvedValue(recordPage);
+    mocks.expireSession.mockImplementation(async (cleanup) => cleanup?.());
+  });
+  afterEach(() => scope?.stop());
+
+  it("一覧にない終了区間を一回の単一GETで開き、paging後もURLを保持する", async () => {
+    const page = linkedPage();
+    await settle();
+    expect(mocks.getSession).toHaveBeenCalledExactlyOnceWith(target);
+    expect(page.statusFilter.value).toBe("RUNNING");
+    expect(page.selectedSession.value.statusCode).toBe("FINISHED");
+    expect(page.records.value).toEqual(recordPage);
+    page.nextRecords();
+    await settle();
+    expect(mocks.getRecords).toHaveBeenLastCalledWith(page.selectedSession.value, 20, 20);
+    expect(clearLink).not.toHaveBeenCalled();
+    expect(page.isLinkLoading.value).toBe(false);
+    request.value = { ...target };
+    await settle();
+    expect(mocks.getSession).toHaveBeenCalledTimes(1);
+    page.isRecordsOpen.value = false;
+    expect(clearLink).toHaveBeenCalledTimes(1);
+    expect(page.selectedSession.value).toBeNull();
+    await page.reload();
+    expect(mocks.getSession).toHaveBeenCalledTimes(1);
+  });
+  it("URL除去のRouter操作が未完了でもclose後の更新で区間を再表示しない", async () => {
+    clearLink.mockImplementation(() => {});
+    const page = linkedPage();
+    await settle();
+    page.closeRecords();
+    await page.reload();
+    expect(mocks.getSession).toHaveBeenCalledTimes(1);
+    expect(page.selectedSession.value).toBeNull();
+    expect(page.records.value).toBeNull();
+  });
+  it("不正・指定なし・権限なしでは単一区間も成果も取得しない", async () => {
+    request.value = { kind: "invalid" };
+    const page = linkedPage();
+    expect(page.linkErrorMessages.value[0]).toContain("リンクが正しくありません");
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    request.value = { kind: "none" };
+    expect(page.linkErrorMessages.value).toEqual([]);
+    mocks.userStore.readable = false;
+    request.value = target;
+    await settle();
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.getRecords).not.toHaveBeenCalled();
+  });
+  it.each(["none", "target", "invalid"])(
+    "遅い区間応答をqueryの%sへの変更で失効させる",
+    async (kind) => {
+      const old = pending();
+      mocks.getSession.mockReturnValueOnce(old.promise).mockResolvedValueOnce(secondSession);
+      const page = linkedPage();
+      request.value = kind === "target" ? { ...target, taskId: 11, sessionId: "second" } : { kind };
+      await settle();
+      old.resolve(firstSession);
+      await settle();
+      expect(page.selectedSession.value?.sessionId ?? null).toBe(
+        kind === "target" ? "second" : null
+      );
+      expect(mocks.getRecords.mock.calls.some(([session]) => session.sessionId === "first")).toBe(
+        false
+      );
+    }
+  );
+  it("区間解決待ちから手動で開いた別区間を遅い応答で置き換えない", async () => {
+    const old = pending();
+    mocks.getSession.mockReturnValueOnce(old.promise);
+    const page = linkedPage();
+    await page.loadRecords(secondSession);
+    old.resolve(firstSession);
+    await settle();
+    expect(page.selectedSession.value).toEqual(secondSession);
+    expect(page.records.value).toEqual(recordPage);
+    expect(clearLink).toHaveBeenCalledTimes(1);
+    expect(mocks.getRecords).toHaveBeenCalledTimes(1);
+  });
+  it("URLを消すと読込中の成果も破棄し、Dialogを復元しない", async () => {
+    const old = pending();
+    mocks.getRecords.mockReturnValueOnce(old.promise);
+    const page = linkedPage();
+    await settle();
+    expect(page.selectedSession.value).not.toBeNull();
+    request.value = { kind: "none" };
+    old.resolve(recordPage);
+    await settle();
+    expect(page.selectedSession.value).toBeNull();
+    expect(page.records.value).toBeNull();
+    expect(page.isRecordsLoading.value).toBe(false);
+  });
+  it.each(["close", "permission", "account", "dispose", "product", "status"])(
+    "%sで古い区間解決を破棄する",
+    async (action) => {
+      const old = pending();
+      mocks.getSession.mockReturnValueOnce(old.promise).mockResolvedValueOnce(secondSession);
+      const page = linkedPage();
+      if (action === "close") page.closeRecords();
+      if (action === "permission") mocks.userStore.readable = false;
+      if (action === "account") mocks.userStore.accountId = 2;
+      if (action === "dispose") scope.stop();
+      if (action === "product")
+        page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "Work Management" });
+      if (action === "status") page.statusFilter.value = "FINISHED";
+      await settle();
+      old.resolve(firstSession);
+      await settle();
+      expect(page.selectedSession.value?.sessionId).not.toBe("first");
+      expect(mocks.getRecords.mock.calls.some(([session]) => session.sessionId === "first")).toBe(
+        false
+      );
+    }
+  );
+  it.each([403, 404, 500])(
+    "%sは本文を表示せず、明示更新で同じリンクを再試行できる",
+    async (status) => {
+      mocks.getSession.mockRejectedValueOnce(
+        new AgentWorkApiError(status, { message: "秘密の本文" })
+      );
+      const page = linkedPage();
+      await settle();
+      expect(page.selectedSession.value).toBeNull();
+      expect(page.linkErrorMessages.value[0]).toContain("リンク先のAI作業を取得できませんでした");
+      expect(JSON.stringify(page.linkErrorMessages.value)).not.toContain("秘密");
+      expect(mocks.getRecords).not.toHaveBeenCalled();
+      expect(mocks.expireSession).not.toHaveBeenCalled();
+      await page.reload();
+      expect(mocks.getSession).toHaveBeenCalledTimes(2);
+      expect(page.records.value).toEqual(recordPage);
+    }
+  );
+  it.each([403, 404])("リンクの%sで旧一覧・製品選択を破棄する", async (status) => {
+    request.value = { kind: "none" };
+    const page = linkedPage();
+    page.selectProduct({ productKey: "WORK_MANAGEMENT", productName: "非公開の製品名" });
+    await settle();
+    expect(page.page.value).not.toBeNull();
+    mocks.getSession.mockRejectedValueOnce(new AgentWorkApiError(status, null));
+    request.value = { ...target };
+    await settle();
+    expect(page.page.value).toBeNull();
+    expect(page.productFilter.value).toBeNull();
+    expect(page.selectedSession.value).toBeNull();
+    expect(page.linkErrorMessages.value[0]).toContain("リンク先のAI作業");
+  });
+  it("401だけはSessionを失効させ、古い表示を破棄する", async () => {
+    mocks.getSession.mockRejectedValueOnce(new AgentWorkApiError(401, null));
+    const page = linkedPage();
+    await settle();
+    expect(mocks.expireSession).toHaveBeenCalledTimes(1);
+    expect(page.selectedSession.value).toBeNull();
+    expect(page.records.value).toBeNull();
+    expect(page.isLinkLoading.value).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import type {
   AgentWorkSessionPage,
   AgentWorkStatus,
 } from "@/features/agent-work/types/agentWork";
+import type { AgentWorkSessionTarget } from "@/features/agent-work/utils/agentWorkLink";
 import type { AgentWorkReport } from "@/features/agent-work/types/agentWorkReport";
 import { DISPLAY_MESSAGES } from "@/shared/constants/displayMessages";
 import HttpClient from "@/shared/api/httpClient";
@@ -66,6 +67,32 @@ export const getAgentWorkSessions = async (
     }
   }
   return { ...payload, sessions: payload.sessions ?? [] };
+};
+
+/**
+ * 公開識別子から本人の単一区間を取得する。一覧の状態・製品・ページ条件には依存しない。
+ * @param target URLから検証済みのProject・Task・区間UUID
+ * @returns 現在の閲覧権限で取得した区間。所有情報は取得しない
+ * @throws AgentWorkApiError 認証・参照範囲・対象なし等のHTTP失敗
+ * @throws Error 応答の識別子が指定した対象と一致しない場合
+ */
+export const getAgentWorkSession = async (
+  target: AgentWorkSessionTarget
+): Promise<AgentWorkSession> => {
+  const response = await HttpClient.getRequest(
+    `/api/v1/projects/${target.projectId}/tasks/${target.taskId}/agent-sessions/${encodeURIComponent(target.sessionId)}`
+  );
+  await ensureSuccess(response);
+  const payload = (await response.json()) as AgentWorkSession | null;
+  if (
+    !payload ||
+    payload.projectId !== target.projectId ||
+    payload.taskId !== target.taskId ||
+    payload.sessionId !== target.sessionId
+  ) {
+    throw new Error(DISPLAY_MESSAGES.agentWork.linkUnavailable);
+  }
+  return payload;
 };
 
 /**

@@ -854,6 +854,12 @@ AI作業の任意workProfileを対象製品・開始時の方針・分類別経�
 
 AI記録の出所整形は`buildAgentWorkDraftParts`を共用し、Taskと改善課題の各入力上限へ渡す。変更種別・検証条件を同じ表示名で引き継ぎ、本文を省略しても元Task/Project・記録ID・保存された元作業製品/HEADを先頭に保つ。
 
+### AI作業区間の直接リンク
+
+`/agent-work?projectId=1&taskId=1150&sessionId=<UUID>`は一覧の製品・状態・ページに関係なく、現在の本人区間を単一区間GETで確認してから成果を開く。`agentWorkLink`は単一の正の整数とUUIDだけを受け取り、部分指定・重複query・範囲外のIDをAPIへ渡さない。Dialogの「この区間へのリンク」は標準Nuxt UI Buttonの`to`/`target`で識別子だけのURLを別タブへ開く。所有token・本文・作業場所をURLやWeb Storageへ保存しない。
+
+`useAgentWorkPage`はURL変更、close、手動選択、製品/状態条件、本人/権限変更、破棄で古い区間・成果の応答を失効させる。closeは区間のqueryだけを除き、再読込で閉じた区間を再表示しない。失敗は固定案内と明示再試行、401は共通Session破棄へ接続する。参照だけでTask・区間・進捗・人実績を更新せず、pollingも追加しない。Backendの所有とarchive履歴の契約は[AI作業設計](../../todo-backend/docs/agent-work-session-design.md#単一区間の参照と直接リンク)を正本とする。
+
 ## 保存された改善課題
 
 `features/improvement`と`/improvements`でMCP/HTTPによりDBへ登録した改善課題を参照する。TaskとProjectの参照permissionがある利用者へメニューとProject選択を表示し、archive済みProjectも参照候補に含める。最終認可はBackendの既存改善課題APIへ委ねる。状態と完全一致の課題キーで絞り込み、ID降順の排他的cursorで前後へ移動する。Project/利用者/権限/条件変更と画面終了で古い応答を失効させる。通信失敗は同じ検索の直前ページを保ち、401は共通Session破棄、403/404は表示を破棄する。本文・根拠・対応結果はtextとして表示し、参照先やHTMLを実行しない。
@@ -903,3 +909,10 @@ Task作成、対応状況、製品分類、人実績をリンクの閲覧から�
 管理者は改善課題の画面から登録・名称変更・無効化できる。無効製品は過去の表示と検索、現在の同じ割当を維持し、新規分類から除外する。catalog欠落・破損・Project不一致では編集を許可しない。保存後のGET失敗は部分成功を示し、保存Responseを最新一覧と扱わない。409では入力を保持し、最新versionを自動採用しない。Project/account/権限/破棄の世代を照合して古い応答を除外する。製品の管理と改善課題の編集は別version・別commandである。
 
 Backendの契約・V46移行は`todo-backend/docs/project-product-master-design.md`を正本とする。UIの合成API browser journeyと、実DB/MySQL/MCPでの保存確認は検証結果を分けて記録する。
+
+
+### ローカルログイン後に保護画面へ戻る
+
+未認証のguardと共通Session失効は、元の保護画面のfullPathを`returnTo`としてLoginへ渡す。`loginReturn`は単一文字列・同一アプリ内path・4096文字以内を確認し、実Routerで既知の保護routeへ解決する。外部/protocol相対URL、backslash/control文字、重複query、未知/公開route、Loginへの循環を拒否する。ローカル認証後は通常のguardで現在permissionを再確認し、指定がなければDashboardへ進む。
+
+Loginは表示済みのreason/OAuthエラーだけを除き、有効な復帰先をURLへ保持するため、ログイン前の再読込でも区間/改善課題の識別子を失わない。初期化・認証中のquery変更は最新値を使う。401は画面の片付け前にURLを確定し、Loginへ遷移した後の並行401も検証済みの復帰先を維持する。Session・所有token・入力本文を追加したりWeb Storageへ保存したりしない。GitHub OAuthを跨ぐ復帰先転送は追加していない。

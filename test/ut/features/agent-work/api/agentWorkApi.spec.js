@@ -4,6 +4,7 @@ import {
   getAgentWorkReport,
   getAgentWorkRecords,
   getAgentWorkSessions,
+  getAgentWorkSession,
 } from "@/features/agent-work/api/agentWorkApi";
 import { savedProgressScoreFixture } from "../../../../fixtures/progressScore";
 import { savedImportDiagnosticsFixture } from "../../../../fixtures/importDiagnostics";
@@ -252,5 +253,37 @@ describe("AI作業APIの読取契約", () => {
     expect(report.products).toEqual([]);
     expect(report.progressMeasurements).toEqual([]);
     expect(report.recordCount).toBe(47);
+  });
+});
+
+describe("単一区間GETの識別子契約", () => {
+  const target = { projectId: 1, taskId: 15, sessionId: "11111111-1111-4111-8111-111111111111" };
+  beforeEach(() => vi.clearAllMocks());
+  it("本人区間のmetadataを一回のGETで取得し、POSTや所有tokenを要求しない", async () => {
+    const session = { ...target, statusCode: "FINISHED", version: 2, threadLabel: "保存した作業" };
+    mocks.getRequest.mockResolvedValueOnce(new Response(JSON.stringify(session)));
+    expect(await getAgentWorkSession(target)).toEqual(session);
+    expect(mocks.getRequest).toHaveBeenCalledExactlyOnceWith(
+      `/api/v1/projects/1/tasks/15/agent-sessions/${target.sessionId}`
+    );
+  });
+  it.each([
+    null,
+    {},
+    { ...target, projectId: 2 },
+    { ...target, taskId: 16 },
+    { ...target, sessionId: "other" },
+  ])("異なる対象の応答を公開しない case %#", async (payload) => {
+    mocks.getRequest.mockResolvedValueOnce(new Response(JSON.stringify(payload)));
+    await expect(getAgentWorkSession(target)).rejects.toThrow(
+      "リンク先のAI作業を取得できませんでした"
+    );
+  });
+  it.each([401, 403, 404, 500])("HTTP%sをfeature errorで保持する", async (status) => {
+    mocks.getRequest.mockResolvedValueOnce(new Response("", { status }));
+    await expect(getAgentWorkSession(target)).rejects.toMatchObject({
+      name: "AgentWorkApiError",
+      status,
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   AgentWorkProductFilterUnsupportedError,
   getAgentWorkRecords,
   getAgentWorkSessions,
+  getAgentWorkSession,
 } from "@/features/agent-work/api/agentWorkApi";
 import type {
   AgentWorkRecordPage,
@@ -12,6 +13,7 @@ import type {
   AgentWorkSessionPage,
   AgentWorkStatus,
 } from "@/features/agent-work/types/agentWork";
+import type { AgentWorkLinkRequest } from "@/features/agent-work/utils/agentWorkLink";
 import { useSessionExpiry } from "@/features/auth/composables/useSessionExpiry";
 import { useUserStore } from "@/features/auth/stores/user";
 import { DISPLAY_MESSAGES } from "@/shared/constants/displayMessages";
@@ -26,8 +28,13 @@ const MAX_OFFSET = 100000;
 /**
  * 本人AI作業のfilter・paging・成果参照を管理する。書込・token保存・定期pollingは行わない。
  * 401・参照範囲変更・画面破棄では表示と遅延応答を破棄する。通信失敗では直前表示を維持する。
+ * @param readLinkRequest 検証済みroute queryの現在値。変更時は単一区間GETから成果を開く
+ * @param clearLinkRequest 明示close・手動選択・条件変更時に区間のqueryだけを除くRouter操作
  */
-export const useAgentWorkPage = () => {
+export const useAgentWorkPage = (
+  readLinkRequest: () => AgentWorkLinkRequest = () => ({ kind: "none" }),
+  clearLinkRequest: () => void = () => {}
+) => {
   const userStore = useUserStore();
   const { expireSession } = useSessionExpiry();
   const canRead = computed(
@@ -45,12 +52,21 @@ export const useAgentWorkPage = () => {
   const isRecordsLoading = ref(false);
   const errorMessages = ref<string[]>([]);
   const recordErrorMessages = ref<string[]>([]);
+  const isLinkLoading = ref(false);
+  const linkErrorMessages = ref<string[]>([]);
+  const linkTracker = createLatestRequestTracker();
+  let recordsOrigin: "link" | "manual" | null = null;
   const listTracker = createLatestRequestTracker();
   const recordsTracker = createLatestRequestTracker();
   let activeListQuery: string | null = null;
 
   /** Dialogのclose後に遅れた成果応答で表示を復元しない。 */
-  const closeRecords = (): void => {
+  const closeRecords = (eraseLink = true): void => {
+    linkTracker.begin();
+    isLinkLoading.value = false;
+    linkErrorMessages.value = [];
+    recordsOrigin = null;
+    if (eraseLink && readLinkRequest().kind !== "none") clearLinkRequest();
     recordsTracker.begin();
     selectedSession.value = null;
     records.value = null;
@@ -60,19 +76,19 @@ export const useAgentWorkPage = () => {
   };
 
   /** 認証・参照範囲変更と画面破棄で並列応答と旧表示をまとめて失効させる。 */
-  const clearPage = (): void => {
+  const clearPage = (eraseLink = true): void => {
     listTracker.begin();
     activeListQuery = null;
     page.value = null;
     offset.value = 0;
     isLoading.value = false;
-    closeRecords();
+    closeRecords(eraseLink);
   };
 
   /** 認証・公開範囲を失ったときは、旧製品名を含む選択も表示から取り除く。 */
   const clearReferenceScope = (): void => {
     productFilter.value = null;
-    clearPage();
+    clearPage(false);
   };
 
   /** 401だけをSession失効とし、403・404では旧参照範囲を破棄する。Backend本文は直接表示しない。 */
@@ -129,7 +145,14 @@ export const useAgentWorkPage = () => {
   const loadRecords = async (session: AgentWorkSession, nextOffset = 0): Promise<void> => {
     if (disposed || !canRead.value || nextOffset < 0 || nextOffset > MAX_OFFSET) return;
     const isCurrent = recordsTracker.begin();
-    if (selectedSession.value?.sessionId !== session.sessionId) records.value = null;
+    if (selectedSession.value?.sessionId !== session.sessionId) {
+      linkTracker.begin();
+      isLinkLoading.value = false;
+      linkErrorMessages.value = [];
+      recordsOrigin = "manual";
+      if (readLinkRequest().kind !== "none") clearLinkRequest();
+      records.value = null;
+    }
     selectedSession.value = session;
     isRecordsLoading.value = true;
     recordErrorMessages.value = [];
@@ -142,6 +165,36 @@ export const useAgentWorkPage = () => {
       if (isCurrent()) await handleFailure(error, true);
     } finally {
       if (isCurrent()) isRecordsLoading.value = false;
+    }
+  };
+
+  /** 一覧外の区間を現在権限で解決し、URL変更・close・本人変更より古い応答を捨てる。 */
+  const loadLinkedSession = async (): Promise<void> => {
+    const request = readLinkRequest();
+    closeRecords(false);
+    if (disposed || !canRead.value || request.kind === "none") return;
+    if (request.kind === "invalid") {
+      linkErrorMessages.value = [DISPLAY_MESSAGES.agentWork.invalidLink];
+      return;
+    }
+    const isCurrent = linkTracker.begin();
+    isLinkLoading.value = true;
+    try {
+      const loaded = await getAgentWorkSession(request);
+      if (!isCurrent()) return;
+      selectedSession.value = loaded;
+      recordsOrigin = "link";
+      await loadRecords(loaded);
+    } catch (error: unknown) {
+      if (!isCurrent()) return;
+      if (isUnauthorizedApiError(error)) await expireSession(clearReferenceScope);
+      else {
+        if (error instanceof AgentWorkApiError && (error.status === 403 || error.status === 404))
+          clearReferenceScope();
+        linkErrorMessages.value = [DISPLAY_MESSAGES.agentWork.linkUnavailable];
+      }
+    } finally {
+      if (isCurrent()) isLinkLoading.value = false;
     }
   };
 
@@ -188,7 +241,11 @@ export const useAgentWorkPage = () => {
     const selected = selectedSession.value;
     await Promise.all([
       loadSessions(),
-      ...(selected ? [loadRecords(selected, recordOffset.value)] : []),
+      ...(selected
+        ? [loadRecords(selected, recordOffset.value)]
+        : !isLinkLoading.value && linkErrorMessages.value.length > 0
+          ? [loadLinkedSession()]
+          : []),
     ]);
   };
 
@@ -205,8 +262,21 @@ export const useAgentWorkPage = () => {
     () => `${userStore.accountId}:${canRead.value}`,
     () => {
       clearReferenceScope();
-      if (canRead.value) void loadSessions(0);
-    }
+      if (canRead.value) {
+        void loadSessions(0);
+        void loadLinkedSession();
+      }
+    },
+    { flush: "sync" }
+  );
+  watch(
+    () => JSON.stringify(readLinkRequest()),
+    () => {
+      if (readLinkRequest().kind !== "none") void loadLinkedSession();
+      else if (recordsOrigin === "link" || isLinkLoading.value) closeRecords(false);
+      else linkErrorMessages.value = [];
+    },
+    { immediate: true, flush: "sync" }
   );
   onMounted(() => {
     void loadSessions(0);
@@ -232,6 +302,8 @@ export const useAgentWorkPage = () => {
     isRecordsLoading,
     errorMessages,
     recordErrorMessages,
+    isLinkLoading,
+    linkErrorMessages,
     isRecordsOpen,
     canPrevious,
     canNext,
