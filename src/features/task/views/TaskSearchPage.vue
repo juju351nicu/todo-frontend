@@ -351,8 +351,11 @@ onBeforeMount(initialize);
               <td v-if="isColumnVisible('START_DATE')">{{ task.dateFrom }}</td>
               <td v-if="isColumnVisible('DUE_DATE')">
                 <div>{{ task.dueDate }}</div>
-                <div class="text-xs" :class="task.remainingDays < 0 ? 'text-error' : 'text-muted'">
-                  {{ formatRemainingDays(task.remainingDays) }}
+                <div
+                  class="text-xs"
+                  :class="!task.completed && task.remainingDays < 0 ? 'text-error' : 'text-muted'"
+                >
+                  {{ task.completed ? "完了" : formatRemainingDays(task.remainingDays) }}
                 </div>
               </td>
               <td v-if="isColumnVisible('PROGRESS')" class="min-w-30">

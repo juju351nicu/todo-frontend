@@ -142,7 +142,7 @@ Cookie値をHeaderへ返すclientは同時移行が必要である。Backendの�
 - `src/features/task/components/TaskPriorityBadge.vue`: Project Task（My Tasks・Task検索・Dashboard）の優先度badge（Boardと同じ色）
 - `src/features/task/utils/taskDisplay.ts`: Project Taskの優先度の表示名・色、残り日数の表示変換
 - `src/features/task/views/MyTasksPage.vue`: Project横断の本人担当・未完了Task一覧
-- `src/features/task/views/TaskSearchPage.vue`: 認可済みProjectのTask検索とSaved View画面
+- `src/features/task/views/TaskSearchPage.vue`: 認可済みProjectのTask検索とSaved View画面。期限補助表示は`completed`の完了列判定を優先し、中立色の「完了」を表示する。未完了だけを超過/今日/残日数で表示し、進捗率や列コードから完了を推測しない（[検証](task-search-deadline-verification.md)）。
 - `src/features/task-list/`: Task一覧（`/api/v1/task-list/*`）の画面。担当者ごとに、利用中の全ProjectのTaskを一覧・カレンダーで見て、登録・更新・完了する。Board・WBS等のProject Task（`src/features/task/`）と混ざらないよう分けて置く
   - `api/taskListApi.ts`（`TaskListApi`・`TaskListApiError`）: 一覧・詳細・カレンダー・完了・登録更新API
   - `stores/taskList.ts`: 画面のAPI呼び出しと通信中状態

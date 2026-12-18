@@ -61,6 +61,16 @@ export default defineConfig({
   },
   projects: [
     {
+      name: "chromium-task-search",
+      testMatch: /task-search-deadline\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: { cookies: [], origins: [] },
+        trace: "off",
+        screenshot: "only-on-failure",
+      },
+    },
+    {
       name: "chromium-improvements",
       testMatch: /improvements\.spec\.ts/,
       use: {
